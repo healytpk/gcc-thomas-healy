@@ -122,4 +122,224 @@ _GLIBCXX_END_NAMESPACE_VERSION
 } // namespace std
 #endif // __cpp_lib_erase_if
 
+#if __cpp_qualified_inheritance && _GLIBCXX_USE_CXX11_ABI \
+  && __cplusplus >= 201103L && _GLIBCXX_HOSTED
+namespace std _GLIBCXX_VISIBILITY(default)
+{
+_GLIBCXX_BEGIN_NAMESPACE_VERSION
+
+  /**
+   *  @brief  A string that refers to a null-terminated string it does
+   *          not own.
+   *  @headerfile string
+   *
+   *  @tparam _CharT  Type of character
+   *  @tparam _Traits  Traits for character type, defaults to
+   *                   char_traits<_CharT>.
+   *  @tparam _Alloc  Allocator type, defaults to allocator<_CharT>.
+   *
+   *  A basic_eternal_string is a basic_string that nobody can modify:
+   *  through qualified inheritance its basic_string base is const, so it
+   *  converts to const basic_string& (but not basic_string&) and only
+   *  the const member functions of basic_string can be called on it.
+   *  Assigning to it does not change any characters either: like
+   *  basic_string_view, it is made to refer to other characters.
+   *
+   *  Constructed from an array, such as a string literal, it has the
+   *  length of the array less its terminating null character, so it can
+   *  contain null characters; constructed from a pointer, it ends at the
+   *  first null character.
+   *
+   *  It does not copy the characters it is constructed from: its string
+   *  base refers to them directly, with a capacity equal to their length
+   *  (but never less than that of the local buffer, which basic_string
+   *  relies on), and never frees them.  They must outlive the
+   *  basic_eternal_string (and all its copies), which is easiest with a
+   *  string literal.  Since no memory is allocated, a
+   *  basic_eternal_string can be a constexpr variable.
+   */
+  template<typename _CharT, typename _Traits, typename _Alloc>
+    class basic_eternal_string
+    : public const basic_string<_CharT, _Traits, _Alloc>
+    {
+      typedef basic_string<_CharT, _Traits, _Alloc>	__string_type;
+
+#if ! (__cpp_concepts >= 201907L)
+      // Constrains the pointer overloads below, as their requires-clause
+      // does when concepts are available.
+      template<typename _Ptr>
+	using _If_ptr = typename enable_if<
+	  __or_<is_same<_Ptr, const _CharT*>, is_same<_Ptr, _CharT*>>::value,
+	  bool>::type;
+#endif
+
+    public:
+      typedef typename __string_type::traits_type	traits_type;
+      typedef typename __string_type::value_type	value_type;
+      typedef typename __string_type::allocator_type	allocator_type;
+      typedef typename __string_type::size_type		size_type;
+
+      /// An empty string.
+      _GLIBCXX20_CONSTEXPR
+      basic_eternal_string() noexcept { }
+
+      /**
+       *  @brief  Refer to the characters of an array without copying them.
+       *  @param  __a  An array whose last element is a null character,
+       *               such as a string literal, which must outlive this
+       *               object.
+       *
+       *  The string has all the characters of the array except the last,
+       *  including any null characters among them.
+       */
+      template<size_t _Nm>
+	_GLIBCXX20_CONSTEXPR
+	basic_eternal_string(const _CharT (&__a)[_Nm]) noexcept
+	{ _M_refer_array(__a); }
+
+      /**
+       *  @brief  Refer to a null-terminated string without copying it.
+       *  @param  __s  The address of a null-terminated string, which must
+       *               outlive this object.
+       *
+       *  The string ends at the first null character.
+       *
+       *  An array argument (such as a string literal) also matches this
+       *  overload, as a pointer, but the overload for arrays is more
+       *  specialized, so it is the one that is called.
+       */
+#if __cpp_concepts >= 201907L
+      template<typename _Ptr>
+	requires is_same_v<_Ptr, const _CharT*> || is_same_v<_Ptr, _CharT*>
+#else
+      template<typename _Ptr, _If_ptr<_Ptr> = true>
+#endif
+	_GLIBCXX20_CONSTEXPR
+	basic_eternal_string(const _Ptr __s) noexcept
+	{ _M_refer(__s, traits_type::length(__s)); }
+
+      /// Refer to the same characters as @a __str.
+      _GLIBCXX20_CONSTEXPR
+      basic_eternal_string(const basic_eternal_string& __str) noexcept
+      : __string_type(__str.get_allocator())
+      {
+	if (!__str._M_is_local())
+	  _M_refer(__str.data(), __str.size());
+      }
+
+      /// Refer to the same characters as @a __str.
+      _GLIBCXX20_CONSTEXPR
+      basic_eternal_string&
+      operator=(const basic_eternal_string& __str) noexcept
+      {
+	if (__str._M_is_local())
+	  _M_detach();
+	else
+	  _M_refer(__str.data(), __str.size());
+	return *this;
+      }
+
+      /**
+       *  @brief  Refer to the characters of another array without copying
+       *          them.
+       *  @param  __a  An array whose last element is a null character,
+       *               such as a string literal, which must outlive this
+       *               object.
+       */
+      template<size_t _Nm>
+	_GLIBCXX20_CONSTEXPR
+	basic_eternal_string&
+	operator=(const _CharT (&__a)[_Nm]) noexcept
+	{
+	  _M_refer_array(__a);
+	  return *this;
+	}
+
+      /**
+       *  @brief  Refer to another null-terminated string without copying
+       *          it.
+       *  @param  __s  The address of a null-terminated string, which must
+       *               outlive this object.
+       */
+#if __cpp_concepts >= 201907L
+      template<typename _Ptr>
+	requires is_same_v<_Ptr, const _CharT*> || is_same_v<_Ptr, _CharT*>
+#else
+      template<typename _Ptr, _If_ptr<_Ptr> = true>
+#endif
+	_GLIBCXX20_CONSTEXPR
+	basic_eternal_string&
+	operator=(const _Ptr __s) noexcept
+	{
+	  _M_refer(__s, traits_type::length(__s));
+	  return *this;
+	}
+
+      _GLIBCXX20_CONSTEXPR
+      ~basic_eternal_string()
+      { _M_detach(); }
+
+    private:
+      // The characters are not ours: point the string base back at its
+      // (empty) local buffer, so that it never frees them.
+      _GLIBCXX20_CONSTEXPR
+      void
+      _M_detach() noexcept
+      {
+	__string_type& __s = cvbase_cast<__string_type&>(*this);
+	if (!__s._M_is_local())
+	  {
+	    __s._M_init_local_buf();
+	    __s._M_data(__s._M_local_data());
+	    __s._M_set_length(0);
+	  }
+      }
+
+      // Make the string base refer to all but the last element of __a,
+      // which must be a null character.
+      template<size_t _Nm>
+	_GLIBCXX20_CONSTEXPR
+	void
+	_M_refer_array(const _CharT (&__a)[_Nm]) noexcept
+	{
+	  static_assert(_Nm > 0, "array has room for a null character");
+	  __glibcxx_assert(traits_type::eq(__a[_Nm - 1], _CharT()));
+	  _M_refer(__a, _Nm - 1);
+	}
+
+      // Make the string base refer to the __len characters at __p, which
+      // are followed by a null character.  The capacity is __len, except
+      // that basic_string requires a string outside its local buffer to
+      // have at least the capacity of the local buffer.  Since the string
+      // never changes, that capacity is never used.
+      _GLIBCXX20_CONSTEXPR
+      void
+      _M_refer(const _CharT* __p, size_type __len) noexcept
+      {
+	__string_type& __s = cvbase_cast<__string_type&>(*this);
+	const size_type __local = size_type(__string_type::_S_local_capacity);
+	__s._M_data(const_cast<_CharT*>(__p));
+	__s._M_capacity(__len < __local ? __local : __len);
+	__s._M_length(__len);
+      }
+    };
+
+  /// std::hash specialization for basic_eternal_string.
+  template<typename _CharT, typename _Alloc>
+    struct hash<basic_eternal_string<_CharT, char_traits<_CharT>, _Alloc>>
+    : public hash<basic_string<_CharT, char_traits<_CharT>, _Alloc>>
+    { };
+
+  template<typename _CharT, typename _Alloc>
+    struct __is_fast_hash<hash<basic_eternal_string<_CharT,
+						    char_traits<_CharT>,
+						    _Alloc>>>
+    : public __is_fast_hash<hash<basic_string<_CharT, char_traits<_CharT>,
+					      _Alloc>>>
+    { };
+
+_GLIBCXX_END_NAMESPACE_VERSION
+} // namespace std
+#endif // __cpp_qualified_inheritance
+
 #endif /* _GLIBCXX_STRING */

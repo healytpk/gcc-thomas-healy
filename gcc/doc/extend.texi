@@ -31202,6 +31202,8 @@ Predefined Macros,cpp,The GNU C Preprocessor}).
                         each needed template instantiation is emitted.
 * Bound member functions:: You can extract a function pointer to the
                         method denoted by a @samp{->*} or @samp{.*} expression.
+* Qualified Inheritance:: Base classes that are @code{const} or
+                        @code{volatile} within the derived class.
 * C++ Attributes::      Variable, function, and type attributes for C++ only.
 * Function Multiversioning::   Declaring multiple function versions.
 * Type Traits::         Compiler support for type traits.
@@ -31651,6 +31653,177 @@ fptr p1 = (fptr)(&A::foo);
 
 @opindex Wno-pmf-conversions
 You must specify @option{-Wno-pmf-conversions} to use this extension.
+
+@node Qualified Inheritance
+@section Qualified Inheritance
+@cindex qualified inheritance
+@cindex base class, cv-qualified
+@cindex @code{const} base class
+
+@cindex @code{__cpp_qualified_inheritance}
+As an extension to ISO C++ (not a GNU extension: it is available in
+every C++ dialect, including the strict ISO ones, and
+@option{-Wpedantic} does not warn about it), G++ allows a
+base-specifier to be cv-qualified with @code{const}, @code{volatile}
+or both, in any order among the access-specifier and the base class
+name.  The macro @code{__cpp_qualified_inheritance} is defined to
+@code{202612L} when it is available.
+
+@smallexample
+class eternal_string : public const std::string
+@{
+  unsigned m_uses = 0;
+public:
+  eternal_string (const char *s) : std::string (s) @{@}
+  const char *use () @{ ++m_uses; return c_str (); @}
+@};
+@end smallexample
+
+@noindent
+(The C++ library provides a complete @code{std::eternal_string} in
+@code{<string>}; see below.)
+
+The base class subobject is then treated as a cv-qualified object
+wherever it is reached through the derived class, much like a
+cv-qualified non-static data member:
+
+@itemize @bullet
+@item
+An @code{eternal_string} converts to @code{const std::string &} or
+@code{const std::string *}, but not to @code{std::string &} or
+@code{std::string *}.
+
+@item
+Only the @code{const} member functions of @code{std::string} can be
+called on an @code{eternal_string}, both by users of the class and in
+the member functions of @code{eternal_string} itself.  The derived class
+can still have non-@code{const} member functions of its own, such as
+@code{use} above.
+
+@item
+Non-static data members of the base class are @code{const} (except for
+@code{mutable} members) when accessed through the derived class,
+including through a pointer to member.
+
+@item
+The implicitly-declared copy and move assignment operators of the
+derived class assign to a cv-qualified base class subobject only if the
+base class has an assignment operator that can be called on it (for a
+@code{const} base, a @code{const}-qualified assignment operator).
+Otherwise they leave the base class subobject unchanged and just assign
+the rest of the object: assigning one @code{eternal_string} to another
+copies @code{m_uses} but not the string.  If the base class cannot be
+assigned at all, for example because its assignment operator is
+deleted, the assignment operators of the derived class are deleted.
+Either way these assignment operators are not trivial.
+
+@item
+The implicitly-declared move constructor of the derived class copies a
+@code{const} base class subobject instead of moving it.
+@end itemize
+
+The constructors of the derived class initialize the base class
+subobject as usual, and its destructor destroys it.  Qualifiers apply
+along the whole path to a base class, so a class derived from
+@code{eternal_string} also sees its @code{std::string} subobject as
+@code{const}.
+
+@findex cvbase_cast
+The base class subobject is @code{const} in the member functions of
+@code{eternal_string} too.  To modify it, use @code{cvbase_cast}:
+
+@smallexample
+void eternal_string::clear_all ()
+@{
+  cvbase_cast<std::string &> (*this).clear ();
+@}
+@end smallexample
+
+@code{cvbase_cast<@var{T}>(@var{e})} takes a pointer or reference type
+@var{T} to a base class, direct or indirect, of @var{e}'s type (or of the
+type @var{e} points to) that is reached through one or more qualified
+base-specifiers, and converts @var{e} to it like @code{static_cast}
+would, also checking that the base class is accessible and unambiguous;
+but it removes the qualifiers that the base-specifiers on the path to
+the base class added.  Those are the only qualifiers it can remove:
+
+@itemize @bullet
+@item
+It can only be used in a non-static member function (including a
+constructor or destructor, and a lambda expression in a member
+function), and @var{e} must denote an object of that member function's
+own class, such as @code{*this} or @code{this}.  It cannot be used in a
+static member function, a friend, a nested class or anywhere else.
+
+@item
+It can cast away @code{const} only in a member function that is not
+@code{const}, and @code{volatile} only in a member function that is not
+@code{volatile}.  So a @code{volatile} member function can cast away
+the @code{const} of a base class, and a @code{const} member function can
+cast away its @code{volatile}:
+
+@smallexample
+struct S : public const volatile std::string
+@{
+  std::size_t len () const
+  @{ return cvbase_cast<const std::string &> (*this).size (); @}
+@};
+@end smallexample
+
+@item
+It never removes the qualifiers of the object itself, nor any other
+qualifiers.
+@end itemize
+
+@code{cvbase_cast} is a keyword in every C++ dialect.
+
+A qualified base class subobject is not itself a @code{const} object,
+so modifying it through @code{cvbase_cast} is well-defined, also in a
+constant expression (for example in a @code{constexpr} or
+@code{consteval} function), as long as the complete object is not
+@code{const}.  @code{const_cast} is unchanged: it cannot convert to a
+base class.
+
+Cv-qualifiers that come from a typedef or a template argument naming
+the base class are still ignored, as ISO C++ requires; only those
+written in the base-specifier itself qualify the base class.  A virtual
+base class cannot be cv-qualified.
+
+@findex std::basic_eternal_string
+@findex std::eternal_string
+The C++ library defines the class template
+@code{std::basic_eternal_string<@var{CharT}, @var{Traits}, @var{Alloc}>}
+in @code{<string>}, derived from
+@code{const std::basic_string<@var{CharT}, @var{Traits}, @var{Alloc}>}
+(when @code{__cpp_qualified_inheritance} is defined, for C++11 and later
+and the default library ABI), with the typedefs
+@code{std::eternal_string}, @code{std::weternal_string},
+@code{std::u8eternal_string}, @code{std::u16eternal_string} and
+@code{std::u32eternal_string}, like those of @code{std::basic_string}.
+It is constructed from the address of a null-terminated string, or from
+an array of characters whose last element is a null character, such as
+a string literal, and does not copy it.  Constructed from an array, it
+has all the characters of the array but the last, including any null
+characters among them (so @code{std::eternal_string ("a\0b").size ()}
+is 3); constructed from a pointer, it ends at the first null character.
+Either way, using @code{cvbase_cast} and the private members of
+@code{std::basic_string} (of which it is a friend), its constructor
+makes the string base refer to the characters directly, with a
+@code{capacity()} equal to their length (but at least that of the
+small-string buffer, as @code{std::basic_string} requires), and its
+destructor makes sure they are never freed.  So the characters must
+outlive the @code{basic_eternal_string} and its copies, as a string
+literal does.  Copies refer to the same characters.  Assigning another
+@code{basic_eternal_string}, an array or the address of a
+null-terminated string to a @code{basic_eternal_string} does not modify
+any characters either: like @code{std::basic_string_view}, it then
+refers to the new characters, again without copying them.  Since it
+allocates no memory, it can be a @code{constexpr} variable in C++20:
+
+@smallexample
+constexpr std::eternal_string greeting = "hello, world";
+static_assert (greeting.size () == 12);
+@end smallexample
 
 @node C++ Attributes
 @section C++-Specific Variable, Function, and Type Attributes

@@ -19247,6 +19247,19 @@ xref_basetypes (tree ref, tree base_list)
         basetype = PACK_EXPANSION_PATTERN (basetype);
       if (TREE_CODE (basetype) == TYPE_DECL)
 	basetype = TREE_TYPE (basetype);
+
+      /* GNU extension: qualified inheritance.  finish_base_specifier
+	 (or instantiate_class_template) leaves the cv-qualifiers written
+	 in the base-specifier on the base type; move them to the binfo.
+	 A virtual base cannot be cv-qualified.  */
+      int base_quals = cp_type_quals (basetype);
+      if (base_quals != TYPE_UNQUALIFIED)
+	{
+	  base_quals &= TYPE_QUAL_CONST | TYPE_QUAL_VOLATILE;
+	  basetype = TYPE_MAIN_VARIANT (basetype);
+	  if (via_virtual)
+	    base_quals = TYPE_UNQUALIFIED;
+	}
       if (!MAYBE_CLASS_TYPE_P (basetype) || TREE_CODE (basetype) == UNION_TYPE)
 	{
 	  error ("base type %qT fails to be a struct or class type",
@@ -19300,6 +19313,13 @@ xref_basetypes (tree ref, tree base_list)
 			       &igo_prev, via_virtual);
       if (!BINFO_INHERITANCE_CHAIN (base_binfo))
 	BINFO_INHERITANCE_CHAIN (base_binfo) = binfo;
+      if (base_quals != TYPE_UNQUALIFIED)
+	{
+	  BINFO_CONST_BASE_P (base_binfo) = !!(base_quals & TYPE_QUAL_CONST);
+	  BINFO_VOLATILE_BASE_P (base_binfo)
+	    = !!(base_quals & TYPE_QUAL_VOLATILE);
+	  cp_qualified_bases_p = true;
+	}
 
       unsigned len;
       len = BINFO_N_BASE_BINFOS (binfo);

@@ -4068,6 +4068,18 @@ write_expression (tree expr)
 	  if (!abi_check (6))
 	    name = OVL_OP_INFO (false, CAST_EXPR)->mangled_name;
 	}
+      /* cvbase_cast (a GNU extension) is a vendor extended expression:
+	 u <source-name> <template-arg>* E  */
+      if (code == CONST_CAST_EXPR && CONST_CAST_CVBASE_P (expr))
+	{
+	  write_string ("u11cvbase_cast");
+	  write_type (TREE_TYPE (expr));
+	  write_char ('X');
+	  write_expression (TREE_OPERAND (expr, 0));
+	  write_char ('E');
+	  write_char ('E');
+	  return;
+	}
 
       if (name == NULL)
 	{

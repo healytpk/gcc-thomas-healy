@@ -3050,6 +3050,8 @@ build_class_member_access_expr (cp_expr object, tree member,
       bool null_object_p;
       int type_quals;
       tree member_type;
+      /* Qualifiers picked up from qualified inheritance.  */
+      int base_quals = TYPE_UNQUALIFIED;
 
       if (INDIRECT_REF_P (object))
 	null_object_p =
@@ -3091,6 +3093,8 @@ build_class_member_access_expr (cp_expr object, tree member,
 	      return error_mark_node;
 	    }
 
+	  base_quals = subobject_cv_quals (object_type, binfo);
+
 	  /* Convert to the base.  */
 	  object = build_base_path (PLUS_EXPR, object, binfo,
 				    /*nonnull=*/1, complain);
@@ -3129,8 +3133,9 @@ build_class_member_access_expr (cp_expr object, tree member,
       member_type = TREE_TYPE (member);
       if (!TYPE_REF_P (member_type))
 	{
-	  type_quals = (cp_type_quals (member_type)
-			| cp_type_quals (object_type));
+	  type_quals = cv_qualifier (cp_type_quals (member_type)
+				     | cp_type_quals (object_type)
+				     | base_quals);
 
 	  /* A field is const (volatile) if the enclosing object, or the
 	     field itself, is const (volatile).  But, a mutable field is
@@ -4518,12 +4523,26 @@ get_member_function_from_ptrfunc (tree *instance_ptrptr, tree function,
       if (!same_type_ignoring_top_level_qualifiers_p
 	  (basetype, TREE_TYPE (TREE_TYPE (instance_ptr))))
 	{
-	  basetype = lookup_base (TREE_TYPE (TREE_TYPE (instance_ptr)),
-				  basetype, ba_check, NULL, complain);
+	  tree objtype = TREE_TYPE (TREE_TYPE (instance_ptr));
+	  basetype = lookup_base (objtype, basetype, ba_check, NULL, complain);
+	  int base_quals = subobject_cv_quals (objtype, basetype);
 	  instance_ptr = build_base_path (PLUS_EXPR, instance_ptr, basetype,
 					  1, complain);
 	  if (instance_ptr == error_mark_node)
 	    return error_mark_node;
+	  /* With qualified inheritance the base subobject may be more
+	     qualified than the object; the 'this' argument conversion
+	     then rejects a less qualified member function.  */
+	  if (base_quals != TYPE_UNQUALIFIED)
+	    {
+	      tree ptype = TREE_TYPE (TREE_TYPE (instance_ptr));
+	      ptype = cp_build_qualified_type (ptype,
+					       cv_qualifier
+						 (cp_type_quals (ptype)
+						  | base_quals));
+	      instance_ptr = build_nop (build_pointer_type (ptype),
+					instance_ptr);
+	    }
 	}
       /* ...and then the delta in the PMF.  */
       instance_ptr = fold_build_pointer_plus (instance_ptr, delta);
@@ -9662,6 +9681,149 @@ build_const_cast (location_t loc, tree type, tree expr,
       maybe_warn_about_useless_cast (loc, type, expr, complain);
       maybe_warn_about_cast_ignoring_quals (loc, type, complain);
     }
+  protected_set_expr_location (r, loc);
+  return r;
+}
+
+/* Return an expression representing cvbase_cast<TYPE>(EXPR), for
+   qualified inheritance.  Given
+
+     class eternal_string : public const string { ... };
+
+   cvbase_cast<string &> (*this) converts to the (direct or indirect)
+   base class like static_cast<const string &> (*this) and then removes
+   the qualifiers that qualified inheritance added -- never those of the
+   object itself.  It can only be used in a non-static member function
+   (or in a lambda within one), on an object of that member function's
+   class, and it can only cast away const in a non-const member function
+   and volatile in a non-volatile one.  */
+
+tree
+build_cvbase_cast (location_t loc, tree type, tree expr,
+		   tsubst_flags_t complain)
+{
+  if (type == error_mark_node || error_operand_p (expr))
+    return error_mark_node;
+
+  if (processing_template_decl)
+    {
+      tree t = build_min (CONST_CAST_EXPR, type, expr);
+      CONST_CAST_CVBASE_P (t) = true;
+      if (!TREE_SIDE_EFFECTS (t)
+	  && type_dependent_expression_p (expr))
+	/* There might turn out to be side effects inside expr.  */
+	TREE_SIDE_EFFECTS (t) = 1;
+      tree r = convert_from_reference (t);
+      protected_set_expr_location (r, loc);
+      return r;
+    }
+
+  tree dst_type = cv_unqualified (type);
+  tree src_type = TREE_TYPE (expr);
+  if (src_type && TYPE_REF_P (src_type))
+    src_type = TREE_TYPE (src_type);
+  tree derived, base;
+
+  if (TYPE_REF_P (dst_type))
+    {
+      if (!TYPE_REF_IS_RVALUE (dst_type) ? !lvalue_p (expr) : !obvalue_p (expr))
+	{
+	  if (complain & tf_error)
+	    error_at (loc, "invalid %<cvbase_cast%> of an rvalue of type %qT "
+		      "to type %qT", src_type, dst_type);
+	  return error_mark_node;
+	}
+      derived = src_type;
+      base = TREE_TYPE (dst_type);
+    }
+  else if (TYPE_PTR_P (dst_type))
+    {
+      src_type = type_decays_to (src_type);
+      if (src_type == error_mark_node)
+	return error_mark_node;
+      derived = TYPE_PTR_P (src_type) ? TREE_TYPE (src_type) : NULL_TREE;
+      base = TREE_TYPE (dst_type);
+    }
+  else
+    derived = base = NULL_TREE;
+
+  if (!base || !CLASS_TYPE_P (base) || !derived || !CLASS_TYPE_P (derived))
+    {
+      if (complain & tf_error)
+	error_at (loc, "invalid %<cvbase_cast%> from type %qT to type %qT",
+		  TREE_TYPE (expr), type);
+      return error_mark_node;
+    }
+
+  /* Only in a non-static member function, on an object of its class.  */
+  tree fn = current_nonlambda_function ();
+  if (!fn || !DECL_IOBJ_MEMBER_FUNCTION_P (fn))
+    {
+      if (complain & tf_error)
+	error_at (loc, "%<cvbase_cast%> can only be used in a non-static "
+		  "member function");
+      return error_mark_node;
+    }
+  if (!same_type_ignoring_top_level_qualifiers_p (derived, DECL_CONTEXT (fn)))
+    {
+      if (complain & tf_error)
+	error_at (loc, "%<cvbase_cast%> can only be applied to an object of "
+		  "type %qT in a member function of %qT",
+		  DECL_CONTEXT (fn), DECL_CONTEXT (fn));
+      return error_mark_node;
+    }
+
+  tree binfo = NULL_TREE;
+  if (!same_type_ignoring_top_level_qualifiers_p (derived, base)
+      && COMPLETE_TYPE_P (complete_type (derived)))
+    binfo = lookup_base (derived, base, ba_check, NULL, complain);
+  if (binfo == error_mark_node)
+    return error_mark_node;
+  int base_quals = binfo ? binfo_cv_quals (binfo) : TYPE_UNQUALIFIED;
+  if (base_quals == TYPE_UNQUALIFIED)
+    {
+      if (complain & tf_error)
+	error_at (loc, "invalid %<cvbase_cast%>: %qT is not a cv-qualified "
+		  "base class of %qT", TYPE_MAIN_VARIANT (base),
+		  TYPE_MAIN_VARIANT (derived));
+      return error_mark_node;
+    }
+
+  /* A const member function cannot cast away const, nor a volatile
+     one volatile.  */
+  int removed = base_quals & ~cp_type_quals (base);
+  int fn_quals = type_memfn_quals (TREE_TYPE (fn));
+  for (int q : { TYPE_QUAL_CONST, TYPE_QUAL_VOLATILE })
+    if (removed & fn_quals & q)
+      {
+	if (complain & tf_error)
+	  error_at (loc, "%<cvbase_cast%> cannot cast away %qs in a %qs "
+		    "member function", q == TYPE_QUAL_CONST ? "const"
+		    : "volatile", q == TYPE_QUAL_CONST ? "const" : "volatile");
+	return error_mark_node;
+      }
+
+  /* The qualifiers of the object itself must stay.  */
+  int obj_quals = cp_type_quals (derived);
+  if ((obj_quals & ~cp_type_quals (base)) != 0)
+    {
+      if (complain & tf_error)
+	error_at (loc, "%<cvbase_cast%> from type %qT to type %qT casts "
+		  "away qualifiers of the object", TREE_TYPE (expr), type);
+      return error_mark_node;
+    }
+
+  /* Convert to the qualified base, then drop the base-specifiers'
+     qualifiers.  */
+  tree qbase = cp_build_qualified_type
+    (TYPE_MAIN_VARIANT (base), cv_qualifier (obj_quals | base_quals));
+  tree via = (TYPE_REF_P (dst_type)
+	      ? cp_build_reference_type (qbase, TYPE_REF_IS_RVALUE (dst_type))
+	      : build_pointer_type (qbase));
+  expr = build_static_cast (loc, via, expr, complain);
+  if (expr == error_mark_node)
+    return error_mark_node;
+  tree r = build_const_cast_1 (loc, type, expr, complain, /*valid_p=*/NULL);
   protected_set_expr_location (r, loc);
   return r;
 }

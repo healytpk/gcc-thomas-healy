@@ -2258,6 +2258,10 @@ copy_binfo (tree binfo, tree type, tree t, tree *igo_prev, int virt)
 
       BINFO_OFFSET (new_binfo) = BINFO_OFFSET (binfo);
       BINFO_VIRTUALS (new_binfo) = BINFO_VIRTUALS (binfo);
+      /* Qualified inheritance: keep the cv-qualifiers of the
+	 base-specifier for this (non-virtual) base.  */
+      BINFO_CONST_BASE_P (new_binfo) = BINFO_CONST_BASE_P (binfo);
+      BINFO_VOLATILE_BASE_P (new_binfo) = BINFO_VOLATILE_BASE_P (binfo);
 
       /* We do not need to copy the accesses, as they are read only.  */
       BINFO_BASE_ACCESSES (new_binfo) = BINFO_BASE_ACCESSES (binfo);
@@ -4484,6 +4488,9 @@ cp_tree_equal (tree t1, tree t2)
     case BIT_CAST_EXPR:
     CASE_CONVERT:
       if (!same_type_p (TREE_TYPE (t1), TREE_TYPE (t2)))
+	return false;
+      if (code1 == CONST_CAST_EXPR
+	  && CONST_CAST_CVBASE_P (t1) != CONST_CAST_CVBASE_P (t2))
 	return false;
       /* Now compare operands as usual.  */
       break;

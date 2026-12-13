@@ -4873,7 +4873,7 @@ finish_template_type (tree name, tree args, int entering_scope)
 
 tree
 finish_base_specifier (tree base, tree access, bool virtual_p,
-		       tree annotations)
+		       tree annotations, int quals /* = TYPE_UNQUALIFIED */)
 {
   tree result;
 
@@ -4894,6 +4894,20 @@ finish_base_specifier (tree base, tree access, bool virtual_p,
 	  /* DR 484: Can a base-specifier name a cv-qualified
 	     class type?  */
 	  base = TYPE_MAIN_VARIANT (base);
+	}
+      /* GNU extension: qualified inheritance.  Unlike the cv-qualifiers
+	 of a typedef (ignored per DR 484), cv-qualifiers written in the
+	 base-specifier itself qualify the base class subobject.  We
+	 record them as the qualifiers of the base type in the list;
+	 xref_basetypes moves them onto the base binfo.  */
+      if (quals != TYPE_UNQUALIFIED)
+	{
+	  if (virtual_p)
+	    {
+	      sorry ("cv-qualified virtual base class %qT", base);
+	      quals = TYPE_UNQUALIFIED;
+	    }
+	  base = cp_build_qualified_type (base, cv_qualifier (quals));
 	}
       if (annotations)
 	access = build_tree_list (access, nreverse (annotations));

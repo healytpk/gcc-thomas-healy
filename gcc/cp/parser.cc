@@ -8512,6 +8512,7 @@ cp_parser_postfix_expression (cp_parser *parser, bool address_p, bool cast_p,
     case RID_STATCAST:
     case RID_REINTCAST:
     case RID_CONSTCAST:
+    case RID_CVBASECAST:
       {
 	tree type;
 	cp_expr expression;
@@ -8593,6 +8594,11 @@ cp_parser_postfix_expression (cp_parser *parser, bool address_p, bool cast_p,
 	    postfix_expression
 	      = build_const_cast (cp_cast_loc, type, expression,
 				  tf_warning_or_error);
+	    break;
+	  case RID_CVBASECAST:
+	    postfix_expression
+	      = build_cvbase_cast (cp_cast_loc, type, expression,
+				   tf_warning_or_error);
 	    break;
 	  default:
 	    gcc_unreachable ();
@@ -32621,6 +32627,10 @@ cp_parser_base_specifier (cp_parser* parser)
   bool duplicate_virtual_error_issued_p = false;
   bool duplicate_access_error_issued_p = false;
   bool class_scope_p, template_p;
+  /* Qualified inheritance.  The cv-qualifiers in
+       class eternal_string : public const string { ... };
+     apply to the base class subobject.  */
+  int base_quals = TYPE_UNQUALIFIED;
   tree access = access_default_node;
   tree type;
   location_t attrs_loc = cp_lexer_peek_token (parser->lexer)->location;
@@ -32690,6 +32700,19 @@ cp_parser_base_specifier (cp_parser* parser)
 	  /* Consume the access-specifier.  */
 	  cp_lexer_consume_token (parser->lexer);
 
+	  break;
+
+	case RID_CONST:
+	case RID_VOLATILE:
+	  {
+	    int qual = (token->keyword == RID_CONST
+			? TYPE_QUAL_CONST : TYPE_QUAL_VOLATILE);
+	    if (base_quals & qual)
+	      error_at (token->location, "duplicate %qE in base-specifier",
+			token->u.value);
+	    base_quals |= qual;
+	    cp_lexer_consume_token (parser->lexer);
+	  }
 	  break;
 
 	default:
@@ -32772,7 +32795,8 @@ cp_parser_base_specifier (cp_parser* parser)
   if (type == error_mark_node)
     return error_mark_node;
 
-  return finish_base_specifier (type, access, virtual_p, annotations);
+  return finish_base_specifier (type, access, virtual_p, annotations,
+				base_quals);
 }
 
 /* Exception handling [gram.exception] */
@@ -35347,6 +35371,7 @@ cp_parser_unary_constraint_requires_parens (cp_parser *parser)
 	      case RID_DYNCAST:
 	      case RID_REINTCAST:
 	      case RID_CONSTCAST:
+	      case RID_CVBASECAST:
 	      case RID_TYPEID:
 	      case RID_SIZEOF:
 	      case RID_ALIGNOF:

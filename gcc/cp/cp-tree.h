@@ -510,6 +510,7 @@ extern GTY(()) tree cp_global_trees[CPTI_MAX];
       MULTIPLE_NAMES_PARM_P (in PARM_DECL)
       SPLICE_EXPR_ADDRESS_P (in SPLICE_EXPR)
    3: IMPLICIT_RVALUE_P (in NON_LVALUE_EXPR or STATIC_CAST_EXPR)
+      CONST_CAST_CVBASE_P (in CONST_CAST_EXPR)
       ICS_BAD_FLAG (in _CONV)
       FN_TRY_BLOCK_P (in TRY_BLOCK)
       BIND_EXPR_BODY_BLOCK (in BIND_EXPR)
@@ -3042,6 +3043,21 @@ struct GTY(()) lang_type {
 
 /* Nonzero if this BINFO is a primary base class.  */
 #define BINFO_PRIMARY_P(NODE) BINFO_FLAG_5(NODE)
+
+/* GNU extension: qualified inheritance.  Nonzero if the base-specifier
+   that introduced the (non-virtual) base BINFO into its immediately
+   derived class was const (volatile) qualified, as in
+     struct D : public const B { ... };
+   The qualifiers of a base class subobject accumulate along the path
+   from the most derived class; see binfo_cv_quals.  */
+#define BINFO_CONST_BASE_P(NODE) (TREE_BINFO_CHECK (NODE)->base.readonly_flag)
+#define BINFO_VOLATILE_BASE_P(NODE) \
+  (TREE_BINFO_CHECK (NODE)->base.volatile_flag)
+
+/* The cv-qualifiers written in the base-specifier for BINFO.  */
+#define BINFO_BASE_CV_QUALS(NODE)				\
+  ((BINFO_CONST_BASE_P (NODE) ? TYPE_QUAL_CONST : 0)		\
+   | (BINFO_VOLATILE_BASE_P (NODE) ? TYPE_QUAL_VOLATILE : 0))
 
 /* A vec<tree_pair_s> of the vcall indices associated with the class
    NODE.  The PURPOSE of each element is a FUNCTION_DECL for a virtual
@@ -4517,6 +4533,11 @@ struct GTY(()) lang_decl {
 
 /* True iff this represents an lvalue being treated as an rvalue during return
    or throw as per [class.copy.elision].  */
+/* True if this CONST_CAST_EXPR is a cvbase_cast (a GNU extension for
+   qualified inheritance).  */
+#define CONST_CAST_CVBASE_P(NODE) \
+  TREE_LANG_FLAG_3 (CONST_CAST_EXPR_CHECK (NODE))
+
 #define IMPLICIT_RVALUE_P(NODE) \
   TREE_LANG_FLAG_3 (TREE_CHECK2 ((NODE), NON_LVALUE_EXPR, STATIC_CAST_EXPR))
 
@@ -8444,6 +8465,10 @@ extern tree lookup_base                         (tree, tree, base_access,
 						 base_kind *, tsubst_flags_t,
 						 HOST_WIDE_INT = -1);
 extern tree dcast_base_hint			(tree, tree);
+extern bool cp_qualified_bases_p;
+extern int binfo_cv_quals			(tree);
+extern int subobject_cv_quals			(tree, tree);
+extern int base_cv_quals			(tree, tree);
 extern int accessible_p				(tree, tree, bool);
 extern int accessible_in_template_p		(tree, tree);
 extern tree lookup_field			(tree, tree, int, bool);
@@ -8620,7 +8645,8 @@ extern tree finish_template_template_parm       (tree, tree);
 extern tree begin_class_definition		(tree);
 extern void finish_template_decl		(tree);
 extern tree finish_template_type		(tree, tree, int);
-extern tree finish_base_specifier		(tree, tree, bool, tree);
+extern tree finish_base_specifier		(tree, tree, bool, tree,
+						 int = TYPE_UNQUALIFIED);
 extern void finish_member_declaration		(tree);
 extern bool outer_automatic_var_p		(tree);
 extern bool parsing_lambda_declarator		();
@@ -9042,6 +9068,8 @@ extern tree build_static_cast			(location_t, tree, tree,
 extern tree build_reinterpret_cast		(location_t, tree, tree,
 						 tsubst_flags_t);
 extern tree build_const_cast			(location_t, tree, tree,
+						 tsubst_flags_t);
+extern tree build_cvbase_cast			(location_t, tree, tree,
 						 tsubst_flags_t);
 extern tree build_c_cast			(location_t, tree, tree);
 extern cp_expr build_c_cast			(location_t loc, tree type,

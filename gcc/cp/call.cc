@@ -1490,9 +1490,15 @@ standard_conversion (tree to, tree from, tree expr, bool c_cast_p,
 		  access or uniqueness.  */
 	       && DERIVED_FROM_P (to_pointee, from_pointee))
 	{
+	  /* With qualified inheritance (a GNU extension) the base class
+	     subobject may be more qualified than the derived object, as
+	     in "struct D : const B": a D* converts to const B*.  */
 	  from_pointee
 	    = cp_build_qualified_type (to_pointee,
-				       cp_type_quals (from_pointee));
+				       cv_qualifier
+					 (cp_type_quals (from_pointee)
+					  | base_cv_quals (from_pointee,
+							   to_pointee)));
 	  from = build_pointer_type (from_pointee);
 	  conv = build_conv (ck_ptr, from, conv);
 	  conv->base_p = true;
@@ -9322,6 +9328,22 @@ convert_like_internal (conversion *convs, tree expr, tree fn, int argnum,
 		  error_at (loc, "binding reference of type %qH to %qI "
 			    "discards qualifiers", totype, extype);
 	      }
+	    else if (next_conversion (convs)->kind == ck_base
+		     && base_cv_quals (next_conversion
+					 (next_conversion (convs))->type,
+				       next_conversion (convs)->type))
+	      {
+		/* Qualified inheritance: the base class subobject is more
+		   qualified than the object.  */
+		tree derived = next_conversion (next_conversion (convs))->type;
+		tree base = next_conversion (convs)->type;
+		base = cp_build_qualified_type
+		  (base, cv_qualifier (cp_type_quals (derived)
+				       | base_cv_quals (derived, base)));
+		error_at (loc, "binding reference of type %qH to %qI "
+			  "discards qualifiers of its base class %qT",
+			  totype, derived, base);
+	      }
 	    else
 	      gcc_unreachable ();
 	    maybe_print_user_conv_context (convs);
@@ -10563,9 +10585,27 @@ build_over_call (struct z_candidate *cand, int flags, tsubst_flags_t complain)
 	  if (complain & tf_error)
 	    {
 	      auto_diagnostic_group d;
-	      if (permerror (input_location, "passing %qT as %<this%> "
-			     "argument discards qualifiers",
-			     TREE_TYPE (argtype)))
+	      tree objtype = TREE_TYPE (argtype);
+	      tree fnclass = DECL_CONTEXT (fn);
+	      int base_quals = base_cv_quals (objtype, fnclass);
+	      if (base_quals
+		  && at_least_as_qualified_p (TREE_TYPE (TREE_VALUE (parm)),
+					      objtype))
+		{
+		  /* The object itself is fine, but FN is a member of a
+		     cv-qualified base class subobject.  */
+		  if (permerror (input_location, "passing %qT as %<this%> "
+				 "argument discards qualifiers of its base "
+				 "class %qT",
+				 objtype,
+				 cp_build_qualified_type
+				   (fnclass, cv_qualifier (base_quals))))
+		    inform (DECL_SOURCE_LOCATION (fn), "  in call to %qD",
+			    fn);
+		}
+	      else if (permerror (input_location, "passing %qT as %<this%> "
+				  "argument discards qualifiers",
+				  objtype))
 		inform (DECL_SOURCE_LOCATION (fn), "  in call to %qD", fn);
 	    }
 	  else
@@ -10606,6 +10646,34 @@ build_over_call (struct z_candidate *cand, int flags, tsubst_flags_t complain)
 	  base_binfo = lookup_base (base_binfo, ctx, ba_unique, NULL, complain);
 	  if (base_binfo == error_mark_node)
 	    return error_mark_node;
+
+	  /* Qualified inheritance: a using-declaration in the derived
+	     class does not make a member function of a cv-qualified base
+	     callable on that base if the function is less qualified.  */
+	  tree objtype = TREE_TYPE (argtype);
+	  int base_quals = base_cv_quals (objtype, ctx);
+	  if (base_quals
+	      && !convs[conv_index - 1]->bad_p
+	      && !at_least_as_qualified_p (TREE_TYPE (TREE_VALUE (parm)),
+					   cp_build_qualified_type
+					     (ctx, cv_qualifier
+						(cp_type_quals (objtype)
+						 | base_quals))))
+	    {
+	      if (complain & tf_error)
+		{
+		  auto_diagnostic_group d;
+		  if (permerror (input_location, "passing %qT as %<this%> "
+				 "argument discards qualifiers of its base "
+				 "class %qT", objtype,
+				 cp_build_qualified_type
+				   (ctx, cv_qualifier (base_quals))))
+		    inform (DECL_SOURCE_LOCATION (fn), "  in call to %qD",
+			    fn);
+		}
+	      else
+		return error_mark_node;
+	    }
 	}
 
       /* If we know the dynamic type of the object, look up the final overrider

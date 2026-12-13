@@ -655,6 +655,8 @@ cxx_pretty_printer::postfix_expression (tree t)
 	pp_cxx_ws_string (this, "static_cast");
       else if (code == REINTERPRET_CAST_EXPR)
 	pp_cxx_ws_string (this, "reinterpret_cast");
+      else if (CONST_CAST_CVBASE_P (t))
+	pp_cxx_ws_string (this, "cvbase_cast");
       else
 	pp_cxx_ws_string (this, "const_cast");
       pp_cxx_begin_template_argument_list (this);

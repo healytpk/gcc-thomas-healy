@@ -207,6 +207,14 @@ _GLIBCXX_BEGIN_NAMESPACE_CXX11
       : basic_string(__svw._M_sv.data(), __svw._M_sv.size(), __a) { }
 #endif
 
+#if __cpp_qualified_inheritance && _GLIBCXX_USE_CXX11_ABI \
+  && __cplusplus >= 201103L
+      // std::basic_eternal_string makes its string base refer to
+      // characters that it does not own.
+      template<typename, typename, typename>
+	friend class std::basic_eternal_string;
+#endif
+
       // Use empty-base optimization: http://www.cantrip.org/emptyopt.html
       struct _Alloc_hider : allocator_type // TODO check __is_final
       {
