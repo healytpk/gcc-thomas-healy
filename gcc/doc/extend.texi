@@ -31887,25 +31887,40 @@ along the whole path to a base class, so a class derived from
 @code{eternal_string} also sees its @code{std::string} subobject as
 @code{const}.
 
+@findex cvbase_cast
+@findex __cvbase_cast
 The base class subobject is @code{const} in the member functions of
-@code{eternal_string} too.  To modify it, cast the qualifiers away.  As
-a further extension, @code{const_cast} can convert to a base class reached
-through qualified base-specifiers, so that
+@code{eternal_string} too.  To modify it, use @code{cvbase_cast}:
 
 @smallexample
 void eternal_string::clear_all ()
 @{
-  const_cast<std::string &> (*this).clear ();
+  cvbase_cast<std::string &> (*this).clear ();
 @}
 @end smallexample
 
-@noindent
-means @code{const_cast<std::string &>
-(static_cast<const std::string &> (*this))}; this works for pointers
-too.  A qualified base class subobject is not itself a @code{const}
-object, so modifying it this way is well-defined, also in a constant
-expression (for example in a @code{constexpr} or @code{consteval}
-function), as long as the complete object is not @code{const}.
+@code{cvbase_cast<@var{T}>(@var{e})} takes a pointer or reference type
+@var{T} to a base class of @var{e}'s type (or of the type @var{e} points
+to) that is reached through qualified base-specifiers, and converts
+@var{e} to it like @code{static_cast} would, also checking that the base
+class is accessible and unambiguous; but it removes the qualifiers that
+the base-specifiers added.  It never removes the qualifiers of the object
+itself, so in a @code{const} member function of @code{eternal_string}
+only @code{cvbase_cast<const std::string &> (*this)} is valid.  And it
+can only remove the qualifiers of a base-specifier in the member
+functions and friends of the class that wrote it (the places that can
+access that class's private members): elsewhere, and in classes
+derived from @code{eternal_string}, the base class stays @code{const}.
+
+@code{cvbase_cast} is a keyword unless a strict ISO C++ mode such as
+@option{-std=c++20} is used; @code{__cvbase_cast} is always available.
+
+A qualified base class subobject is not itself a @code{const} object,
+so modifying it through @code{cvbase_cast} is well-defined, also in a
+constant expression (for example in a @code{constexpr} or
+@code{consteval} function), as long as the complete object is not
+@code{const}.  @code{const_cast} is unchanged: it cannot convert to a
+base class.
 
 Cv-qualifiers that come from a typedef or a template argument naming
 the base class are still ignored, as ISO C++ requires; only those

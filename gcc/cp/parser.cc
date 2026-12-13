@@ -8533,6 +8533,7 @@ cp_parser_postfix_expression (cp_parser *parser, bool address_p, bool cast_p,
     case RID_STATCAST:
     case RID_REINTCAST:
     case RID_CONSTCAST:
+    case RID_CVBASECAST:
       {
 	tree type;
 	cp_expr expression;
@@ -8614,6 +8615,11 @@ cp_parser_postfix_expression (cp_parser *parser, bool address_p, bool cast_p,
 	    postfix_expression
 	      = build_const_cast (cp_cast_loc, type, expression,
 				  tf_warning_or_error);
+	    break;
+	  case RID_CVBASECAST:
+	    postfix_expression
+	      = build_cvbase_cast (cp_cast_loc, type, expression,
+				   tf_warning_or_error);
 	    break;
 	  default:
 	    gcc_unreachable ();
@@ -35575,6 +35581,7 @@ cp_parser_unary_constraint_requires_parens (cp_parser *parser)
 	      case RID_DYNCAST:
 	      case RID_REINTCAST:
 	      case RID_CONSTCAST:
+	      case RID_CVBASECAST:
 	      case RID_TYPEID:
 	      case RID_SIZEOF:
 	      case RID_ALIGNOF:

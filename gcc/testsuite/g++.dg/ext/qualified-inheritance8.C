@@ -1,5 +1,5 @@
 // Qualified inheritance (GNU extension): modifying the const base through
-// const_cast, at compile time and at run time.
+// cvbase_cast, at compile time and at run time.
 // { dg-do run { target c++20 } }
 // { dg-options "" }
 
@@ -10,8 +10,8 @@ struct string {
 
 struct eternal_string : public const string {
   constexpr void set (int i)
-  { const_cast<string &> (*this).member_variable = i; }
-  void set_ptr (int i) { const_cast<string *> (this)->member_variable = i; }
+  { cvbase_cast<string &> (*this).member_variable = i; }
+  void set_ptr (int i) { cvbase_cast<string *> (this)->member_variable = i; }
 };
 
 consteval int f () { eternal_string e; e.set (666); return e.get (); }

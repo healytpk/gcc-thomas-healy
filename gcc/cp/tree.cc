@@ -4500,6 +4500,9 @@ cp_tree_equal (tree t1, tree t2)
     CASE_CONVERT:
       if (!same_type_p (TREE_TYPE (t1), TREE_TYPE (t2)))
 	return false;
+      if (code1 == CONST_CAST_EXPR
+	  && CONST_CAST_CVBASE_P (t1) != CONST_CAST_CVBASE_P (t2))
+	return false;
       /* Now compare operands as usual.  */
       break;
 

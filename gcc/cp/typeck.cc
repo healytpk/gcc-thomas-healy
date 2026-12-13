@@ -9776,40 +9776,6 @@ build_const_cast_1 (location_t loc, tree dst_type, tree expr,
 	return error_mark_node;
     }
 
-  /* GNU extension (qualified inheritance): const_cast can also convert
-     to a base class reached through cv-qualified base-specifiers, as in
-       class eternal_string : public const string { ... };
-       const_cast<string &> (*this)
-     which is static_cast<const string &> (*this) with the const then
-     cast away.  (A C-style cast, which passes VALID_P, already does
-     that.)  */
-  if (!valid_p
-      && TYPE_PTR_P (src_type) && TYPE_PTR_P (dst_type)
-      && CLASS_TYPE_P (TREE_TYPE (src_type))
-      && CLASS_TYPE_P (TREE_TYPE (dst_type))
-      && !same_type_ignoring_top_level_qualifiers_p (TREE_TYPE (src_type),
-						     TREE_TYPE (dst_type))
-      && COMPLETE_TYPE_P (complete_type (TREE_TYPE (src_type)))
-      && DERIVED_FROM_P (TREE_TYPE (dst_type), TREE_TYPE (src_type))
-      && base_cv_quals (TREE_TYPE (src_type), TREE_TYPE (dst_type)))
-    {
-      tree derived = TREE_TYPE (src_type);
-      tree base = TYPE_MAIN_VARIANT (TREE_TYPE (dst_type));
-      base = cp_build_qualified_type
-	(base, cv_qualifier (cp_type_quals (derived)
-			     | base_cv_quals (derived, base)));
-      tree via = (reference_type
-		  ? cp_build_reference_type (base,
-					     TYPE_REF_IS_RVALUE (reference_type))
-		  : build_pointer_type (base));
-      expr = build_static_cast (loc, via, expr, complain);
-      if (expr == error_mark_node)
-	return error_mark_node;
-      return build_const_cast_1 (loc,
-				 reference_type ? reference_type : dst_type,
-				 expr, complain, NULL);
-    }
-
   if (TYPE_PTR_P (src_type) || TYPE_PTRDATAMEM_P (src_type))
     {
       if (comp_ptr_ttypes_const (dst_type, src_type, bounds_none))
@@ -9894,6 +9860,127 @@ build_const_cast (location_t loc, tree type, tree expr,
       maybe_warn_about_useless_cast (loc, type, expr, complain);
       maybe_warn_about_cast_ignoring_quals (loc, type, complain);
     }
+  protected_set_expr_location (r, loc);
+  return r;
+}
+
+/* Return an expression representing cvbase_cast<TYPE>(EXPR), a GNU
+   extension for qualified inheritance.  Given
+
+     class eternal_string : public const string { ... };
+
+   cvbase_cast<string &> (*this) converts to the base class like
+   static_cast<const string &> (*this) and then removes the qualifiers
+   that the qualified base-specifiers added -- but not those of the
+   object itself.  It can only remove the qualifiers of a base-specifier
+   in the members and friends of the class that wrote it.  */
+
+tree
+build_cvbase_cast (location_t loc, tree type, tree expr,
+		   tsubst_flags_t complain)
+{
+  if (type == error_mark_node || error_operand_p (expr))
+    return error_mark_node;
+
+  if (processing_template_decl)
+    {
+      tree t = build_min (CONST_CAST_EXPR, type, expr);
+      CONST_CAST_CVBASE_P (t) = true;
+      if (!TREE_SIDE_EFFECTS (t)
+	  && type_dependent_expression_p (expr))
+	/* There might turn out to be side effects inside expr.  */
+	TREE_SIDE_EFFECTS (t) = 1;
+      tree r = convert_from_reference (t);
+      protected_set_expr_location (r, loc);
+      return r;
+    }
+
+  tree dst_type = cv_unqualified (type);
+  tree src_type = TREE_TYPE (expr);
+  if (src_type && TYPE_REF_P (src_type))
+    src_type = TREE_TYPE (src_type);
+  tree derived, base;
+
+  if (TYPE_REF_P (dst_type))
+    {
+      if (!TYPE_REF_IS_RVALUE (dst_type) ? !lvalue_p (expr) : !obvalue_p (expr))
+	{
+	  if (complain & tf_error)
+	    error_at (loc, "invalid %<cvbase_cast%> of an rvalue of type %qT "
+		      "to type %qT", src_type, dst_type);
+	  return error_mark_node;
+	}
+      derived = src_type;
+      base = TREE_TYPE (dst_type);
+    }
+  else if (TYPE_PTR_P (dst_type))
+    {
+      src_type = type_decays_to (src_type);
+      if (src_type == error_mark_node)
+	return error_mark_node;
+      derived = TYPE_PTR_P (src_type) ? TREE_TYPE (src_type) : NULL_TREE;
+      base = TREE_TYPE (dst_type);
+    }
+  else
+    derived = base = NULL_TREE;
+
+  if (!base || !CLASS_TYPE_P (base) || !derived || !CLASS_TYPE_P (derived))
+    {
+      if (complain & tf_error)
+	error_at (loc, "invalid %<cvbase_cast%> from type %qT to type %qT",
+		  TREE_TYPE (expr), type);
+      return error_mark_node;
+    }
+
+  tree binfo = NULL_TREE;
+  if (!same_type_ignoring_top_level_qualifiers_p (derived, base)
+      && COMPLETE_TYPE_P (complete_type (derived)))
+    binfo = lookup_base (derived, base, ba_check, NULL, complain);
+  if (binfo == error_mark_node)
+    return error_mark_node;
+  int base_quals = binfo ? binfo_cv_quals (binfo) : TYPE_UNQUALIFIED;
+  if (base_quals == TYPE_UNQUALIFIED)
+    {
+      if (complain & tf_error)
+	error_at (loc, "invalid %<cvbase_cast%>: %qT is not a cv-qualified "
+		  "base class of %qT", TYPE_MAIN_VARIANT (base),
+		  TYPE_MAIN_VARIANT (derived));
+      return error_mark_node;
+    }
+
+  /* The qualifiers of the object itself must stay.  */
+  int obj_quals = cp_type_quals (derived);
+  if ((obj_quals & ~cp_type_quals (base)) != 0)
+    {
+      if (complain & tf_error)
+	error_at (loc, "%<cvbase_cast%> from type %qT to type %qT casts "
+		  "away qualifiers of the object", TREE_TYPE (expr), type);
+      return error_mark_node;
+    }
+
+  /* And so must those that this code may not remove.  */
+  int kept = binfo_cv_quals_here (binfo);
+  if ((kept & ~cp_type_quals (base)) != 0)
+    {
+      if (complain & tf_error)
+	error_at (loc, "%<cvbase_cast%> from type %qT to type %qT can only "
+		  "be used in the members and friends of the class that "
+		  "qualified base class %qT", TREE_TYPE (expr), type,
+		  TYPE_MAIN_VARIANT (base));
+      return error_mark_node;
+    }
+
+  /* Convert to the qualified base, then drop the base-specifiers'
+     qualifiers.  */
+  tree qbase = cp_build_qualified_type
+    (TYPE_MAIN_VARIANT (base), cv_qualifier (obj_quals | base_quals));
+  tree via = (TYPE_REF_P (dst_type)
+	      ? cp_build_reference_type (qbase, TYPE_REF_IS_RVALUE (dst_type))
+	      : build_pointer_type (qbase));
+  expr = build_static_cast (loc, via, expr, complain);
+  if (expr == error_mark_node)
+    return error_mark_node;
+  tree r = build_const_cast_1 (loc, type, expr, complain, /*valid_p=*/NULL);
   protected_set_expr_location (r, loc);
   return r;
 }

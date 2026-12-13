@@ -3036,7 +3036,8 @@ dump_expr (cxx_pretty_printer *pp, tree t, int flags)
       pp_cxx_ws_string (pp, "reinterpret_cast");
       goto cast;
     case CONST_CAST_EXPR:
-      pp_cxx_ws_string (pp, "const_cast");
+      pp_cxx_ws_string (pp, CONST_CAST_CVBASE_P (t)
+			    ? "cvbase_cast" : "const_cast");
       goto cast;
     case DYNAMIC_CAST_EXPR:
       pp_cxx_ws_string (pp, "dynamic_cast");

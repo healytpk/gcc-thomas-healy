@@ -511,6 +511,7 @@ extern GTY(()) tree cp_global_trees[CPTI_MAX];
       SPLICE_EXPR_ADDRESS_P (in SPLICE_EXPR)
       BASELINK_USING_P (in BASELINK)
    3: IMPLICIT_RVALUE_P (in NON_LVALUE_EXPR or STATIC_CAST_EXPR)
+      CONST_CAST_CVBASE_P (in CONST_CAST_EXPR)
       ICS_BAD_FLAG (in _CONV)
       FN_TRY_BLOCK_P (in TRY_BLOCK)
       BIND_EXPR_BODY_BLOCK (in BIND_EXPR)
@@ -4555,6 +4556,11 @@ struct GTY(()) lang_decl {
 
 /* True iff this represents an lvalue being treated as an rvalue during return
    or throw as per [class.copy.elision].  */
+/* True if this CONST_CAST_EXPR is a cvbase_cast (a GNU extension for
+   qualified inheritance).  */
+#define CONST_CAST_CVBASE_P(NODE) \
+  TREE_LANG_FLAG_3 (CONST_CAST_EXPR_CHECK (NODE))
+
 #define IMPLICIT_RVALUE_P(NODE) \
   TREE_LANG_FLAG_3 (TREE_CHECK2 ((NODE), NON_LVALUE_EXPR, STATIC_CAST_EXPR))
 
@@ -8486,6 +8492,7 @@ extern tree lookup_base                         (tree, tree, base_access,
 extern tree dcast_base_hint			(tree, tree);
 extern bool cp_qualified_bases_p;
 extern int binfo_cv_quals			(tree);
+extern int binfo_cv_quals_here			(tree);
 extern int subobject_cv_quals			(tree, tree);
 extern int base_cv_quals			(tree, tree);
 extern int accessible_p				(tree, tree, bool);
@@ -9084,6 +9091,8 @@ extern tree build_static_cast			(location_t, tree, tree,
 extern tree build_reinterpret_cast		(location_t, tree, tree,
 						 tsubst_flags_t);
 extern tree build_const_cast			(location_t, tree, tree,
+						 tsubst_flags_t);
+extern tree build_cvbase_cast			(location_t, tree, tree,
 						 tsubst_flags_t);
 extern tree build_c_cast			(location_t, tree, tree);
 extern cp_expr build_c_cast			(location_t loc, tree type,

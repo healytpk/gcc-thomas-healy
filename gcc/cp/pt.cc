@@ -21978,7 +21978,10 @@ tsubst_expr (tree t, tree args, tsubst_flags_t complain, tree in_decl)
 	    r = build_reinterpret_cast (input_location, type, op, complain);
 	    break;
 	  case CONST_CAST_EXPR:
-	    r = build_const_cast (input_location, type, op, complain);
+	    if (CONST_CAST_CVBASE_P (t))
+	      r = build_cvbase_cast (input_location, type, op, complain);
+	    else
+	      r = build_const_cast (input_location, type, op, complain);
 	    break;
 	  case DYNAMIC_CAST_EXPR:
 	    r = build_dynamic_cast (input_location, type, op, complain);

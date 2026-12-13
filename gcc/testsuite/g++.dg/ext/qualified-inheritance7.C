@@ -1,7 +1,7 @@
 // Qualified inheritance (GNU extension): the base is const inside the
-// derived class's member functions too; const_cast<Base &> (*this) (an
-// extension: const_cast also converts to a qualified base) modifies it,
-// also in constexpr and consteval functions.
+// derived class's member functions too; cvbase_cast modifies it, also in
+// constexpr and consteval functions.  const_cast cannot convert to the
+// base.
 // { dg-do compile { target c++20 } }
 // { dg-options "" }
 
@@ -15,42 +15,24 @@ struct eternal_string : public const string {
   constexpr void bad1 () { member_variable = 1; }	// { dg-error "read-only" }
   constexpr void bad2 () { put (1); }	// { dg-error "discards qualifiers of its base class" }
   constexpr void set ()
-  { const_cast<string &> (*this).member_variable = 666; }
+  { cvbase_cast<string &> (*this).member_variable = 666; }
   consteval void set_ce ()
-  { const_cast<string &> (*this).put (777); }
-  void set_ptr () { const_cast<string *> (this)->member_variable = 888; }
-  void bad3 () const { const_cast<string &> (*this).put (1); }	// OK: cast away const
+  { cvbase_cast<string &> (*this).put (777); }
+  void bad3 () { const_cast<string &> (*this); }	// { dg-error "invalid .const_cast." }
+  void bad4 () { const_cast<string *> (this); }	// { dg-error "invalid .const_cast." }
 };
 
 consteval int f () { eternal_string e; e.set (); return e.get (); }
 static_assert (f () == 666);
 consteval int g () { eternal_string e; e.set_ce (); return e.get (); }
 static_assert (g () == 777);
-consteval int h (int i)
-{
-  eternal_string e;
-  const_cast<string &> (e).member_variable = i;
-  return e.get ();
-}
-static_assert (h (5) == 5);
 
-// Modifying a genuinely const object is still not a constant expression.
+// Modifying a genuinely const object is still not a constant expression,
+// even with standard casts.
 consteval int k ()
 {
   const eternal_string e;
-  const_cast<string &> (e).member_variable = 5;	// { dg-error "modifying a const object" }
+  const_cast<string &> (static_cast<const string &> (e)).member_variable = 5;	// { dg-error "modifying a const object" }
   return e.get ();
 }
 static_assert (k () == 5);	// { dg-error "non-constant|in .constexpr. expansion" }
-
-// The extension only applies to bases reached through qualified
-// base-specifiers.
-struct plain : string {};
-struct other {};
-void
-test (plain &p, eternal_string &e)
-{
-  const_cast<string &> (p);	// { dg-error "invalid .const_cast." }
-  const_cast<other &> (e);	// { dg-error "invalid .const_cast." }
-}
-
