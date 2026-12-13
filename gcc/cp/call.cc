@@ -10689,6 +10689,34 @@ build_over_call (struct z_candidate *cand, int flags, tsubst_flags_t complain)
 	  base_binfo = lookup_base (base_binfo, ctx, ba_unique, NULL, complain);
 	  if (base_binfo == error_mark_node)
 	    return error_mark_node;
+
+	  /* Qualified inheritance: a using-declaration in the derived
+	     class does not make a member function of a cv-qualified base
+	     callable on that base if the function is less qualified.  */
+	  tree objtype = TREE_TYPE (argtype);
+	  int base_quals = base_cv_quals (objtype, ctx);
+	  if (base_quals
+	      && !convs[conv_index - 1]->bad_p
+	      && !at_least_as_qualified_p (TREE_TYPE (TREE_VALUE (parm)),
+					   cp_build_qualified_type
+					     (ctx, cv_qualifier
+						(cp_type_quals (objtype)
+						 | base_quals))))
+	    {
+	      if (complain & tf_error)
+		{
+		  auto_diagnostic_group d;
+		  if (permerror (input_location, "passing %qT as %<this%> "
+				 "argument discards qualifiers of its base "
+				 "class %qT", objtype,
+				 cp_build_qualified_type
+				   (ctx, cv_qualifier (base_quals))))
+		    inform (DECL_SOURCE_LOCATION (fn), "  in call to %qD",
+			    fn);
+		}
+	      else
+		return error_mark_node;
+	    }
 	}
 
       /* If we know the dynamic type of the object, look up the final overrider

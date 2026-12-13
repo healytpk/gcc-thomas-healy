@@ -82,3 +82,16 @@ test_typedef (T &t)
 
 struct Dup : const const B {};	// { dg-error "duplicate" }
 struct Virt : virtual const B {};	// { dg-message "sorry, unimplemented" }
+
+// A using-declaration does not make a non-const member function of a
+// const base callable.
+struct U : public const B {
+  using B::m;
+  using B::mc;
+};
+void
+test_using (U &u)
+{
+  u.mc ();
+  u.m ();			// { dg-error "discards qualifiers of its base class" }
+}
