@@ -12,7 +12,7 @@ struct string {
   void touch () const { cache = 1; }
 };
 
-struct eternal_string : public const string {	// { dg-error "discards qualifiers" "deleted operator=" }
+struct eternal_string : public const string {
   eternal_string (const char *s) : string (s) {}
   int count = 0;
   void reset () { count = 0; }		// own non-const member function: OK
@@ -78,11 +78,13 @@ test_plain (plain &p)
   p.len = 1;
 }
 
-// The implicit copy assignment operator is deleted, as for a const member.
+// The implicit copy assignment operator leaves the const base alone,
+// since string has no const assignment operator.
 void
 test_assign (eternal_string &a, const eternal_string &b)
 {
-  a = b;			// { dg-error "deleted" }
+  a = b;
+  a = static_cast<eternal_string &&> (a);
   eternal_string c (b);
   eternal_string d (static_cast<eternal_string &&> (a));
 }

@@ -31865,10 +31865,20 @@ Non-static data members of the base class are @code{const} (except for
 including through a pointer to member.
 
 @item
-As for a @code{const} member, the implicitly-declared copy and move
-assignment operators of the derived class are defined as deleted, and
-its implicitly-declared move constructor copies the base class
-subobject instead of moving it.
+The implicitly-declared copy and move assignment operators of the
+derived class assign to a cv-qualified base class subobject only if the
+base class has an assignment operator that can be called on it (for a
+@code{const} base, a @code{const}-qualified assignment operator).
+Otherwise they leave the base class subobject unchanged and just assign
+the rest of the object: assigning one @code{eternal_string} to another
+copies @code{m_uses} but not the string.  If the base class cannot be
+assigned at all, for example because its assignment operator is
+deleted, the assignment operators of the derived class are deleted.
+Either way these assignment operators are not trivial.
+
+@item
+The implicitly-declared move constructor of the derived class copies a
+@code{const} base class subobject instead of moving it.
 @end itemize
 
 The constructors of the derived class initialize the base class

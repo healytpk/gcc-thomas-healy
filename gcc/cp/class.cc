@@ -2119,6 +2119,14 @@ check_bases (tree t,
 					 || !TYPE_HAS_COPY_CTOR (basetype));
       TYPE_HAS_COMPLEX_MOVE_ASSIGN (t)
 	|= TYPE_HAS_COMPLEX_MOVE_ASSIGN (basetype);
+      /* Qualified inheritance: the implicit assignment operators either
+	 call a cv-qualified assignment operator of the base or leave the
+	 base unchanged, so they cannot be a bitwise copy.  */
+      if (BINFO_BASE_CV_QUALS (base_binfo) != TYPE_UNQUALIFIED)
+	{
+	  TYPE_HAS_COMPLEX_COPY_ASSIGN (t) = 1;
+	  TYPE_HAS_COMPLEX_MOVE_ASSIGN (t) = 1;
+	}
       TYPE_HAS_COMPLEX_MOVE_CTOR (t) |= TYPE_HAS_COMPLEX_MOVE_CTOR (basetype);
       TYPE_POLYMORPHIC_P (t) |= TYPE_POLYMORPHIC_P (basetype);
       CLASSTYPE_CONTAINS_EMPTY_CLASS_P (t)

@@ -633,6 +633,8 @@ binfo_inherited_from (tree binfo, tree init_binfo, tree inh)
    qualified inheritance (a GNU extension) that subobject may be
    cv-qualified; if so, return EXPR with the qualifiers added.  */
 
+static bool skip_qualified_base_assign_p (tree, tree, tree, int);
+
 static tree
 qualify_base_subobject (tree expr, tree binfo)
 {
@@ -856,15 +858,31 @@ do_build_copy_assign (tree fndecl)
 						   base_binfo);
 	  if (move_p)
 	    converted_parm = move (converted_parm);
+
+	  /* Qualified inheritance: a cv-qualified base without a suitably
+	     qualified assignment operator is left unchanged.  This must
+	     agree with synthesized_method_base_walk.  */
+	  if (binfo_cv_quals (base_binfo) != TYPE_UNQUALIFIED
+	      && skip_qualified_base_assign_p
+		   (base_binfo, assign_op_identifier,
+		    cp_build_reference_type (TREE_TYPE (converted_parm),
+					     move_p),
+		    flags))
+	    continue;
 	  /* Call the base class assignment operator.  */
 	  releasing_vec parmvec (make_tree_vector_single (converted_parm));
-	  finish_expr_stmt
-	    (build_special_member_call (class_ref,
-					assign_op_identifier,
-					&parmvec,
-					base_binfo,
-					flags,
-                                        tf_warning_or_error));
+	  tree call = build_special_member_call (class_ref,
+						 assign_op_identifier,
+						 &parmvec,
+						 base_binfo,
+						 flags,
+						 tf_warning_or_error);
+	  /* The result of a volatile-qualified assignment operator of a
+	     volatile base is discarded on purpose; don't warn about not
+	     accessing it.  */
+	  if (binfo_cv_quals (base_binfo) & TYPE_QUAL_VOLATILE)
+	    call = convert_to_void (call, ICV_CAST, tf_error);
+	  finish_expr_stmt (call);
 	}
 
       /* Assign to each of the non-static data members.  */
@@ -2974,6 +2992,51 @@ walk_field_subobs (tree fields, special_function_kind sfk, tree fnname,
     }
 }
 
+/* Qualified inheritance (a GNU extension).  BASE_BINFO is a cv-qualified
+   base class subobject, and the implicitly-defined copy or move assignment
+   operator of the derived class would assign to it with assignment
+   operator FNNAME and an argument of type ARGTYPE.  Return true if that
+   base should be skipped, i.e. left unchanged by the assignment: this is
+   the case when the base has a usable assignment operator, but none that
+   can be called on the cv-qualified subobject (for a const base, no
+   const-qualified assignment operator).  */
+
+static bool
+skip_qualified_base_assign_p (tree base_binfo, tree fnname, tree argtype,
+			      int flags)
+{
+  int quals = binfo_cv_quals (base_binfo);
+  if (quals == TYPE_UNQUALIFIED)
+    return false;
+
+  /* Only do overload resolution; don't build the calls.  */
+  flags |= LOOKUP_SPECULATIVE;
+
+  tree fn = locate_fn_flags (base_binfo, fnname, argtype, flags, tf_none,
+			     quals);
+  if (fn && fn != error_mark_node)
+    /* A suitably qualified assignment operator: call it.  */
+    return false;
+
+  /* Would it be assignable if it were not cv-qualified?  The source
+     subobject then isn't qualified either; it is never read if the base
+     is skipped.  */
+  if (argtype && TYPE_REF_P (argtype))
+    {
+      tree src = TREE_TYPE (argtype);
+      src = cp_build_qualified_type (src,
+				     cv_qualifier (cp_type_quals (src)
+						   & ~quals));
+      argtype = cp_build_reference_type (src, TYPE_REF_IS_RVALUE (argtype));
+    }
+  fn = locate_fn_flags (base_binfo, fnname, argtype, flags, tf_none);
+  /* If the base cannot be assigned at all (no usable, accessible,
+     non-deleted assignment operator), don't skip it, so that the
+     derived assignment operator is deleted as usual.  */
+  return (fn && fn != error_mark_node
+	  && !(DECL_P (fn) && DECL_DELETED_FN (fn)));
+}
+
 /* Base walker helper for synthesized_method_walk.  Inspect a direct
    or virtual base.  BINFO is the parent type's binfo.  BASE_BINFO is
    the base binfo of interests.  All other parms are as for
@@ -3015,6 +3078,16 @@ synthesized_method_base_walk (tree binfo, tree base_binfo,
     /* Don't check access when looking at vbases of abstract class's
        virtual destructor.  */
     defer = dk_no_check;
+
+  if (SFK_ASSIGN_P (sfk)
+      && base_quals != TYPE_UNQUALIFIED
+      && skip_qualified_base_assign_p (base_binfo, fnname, argtype, flags))
+    {
+      /* The base is left alone, so this is not a bitwise copy.  */
+      if (trivial_p)
+	*trivial_p = false;
+      return NULL_TREE;
+    }
 
   if (defer != dk_no_deferred)
     push_deferring_access_checks (defer);

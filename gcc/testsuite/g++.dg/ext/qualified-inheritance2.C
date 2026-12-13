@@ -95,3 +95,21 @@ test_using (U &u)
   u.mc ();
   u.m ();			// { dg-error "discards qualifiers of its base class" }
 }
+
+// A qualified base that cannot be assigned at all still makes the
+// implicit assignment operator deleted.
+struct NoAssign { NoAssign &operator= (const NoAssign &) = delete; };
+struct ND : public const NoAssign {};	// { dg-message "implicitly deleted|use of deleted" }
+void
+test_noassign (ND &a, const ND &b)
+{
+  a = b;			// { dg-error "deleted" }
+}
+
+// Neither copy assignment is trivial: the base is skipped or assigned
+// with a const assignment operator, not copied bitwise.
+struct Triv { int i; };
+struct DT : public const Triv { int j; };
+static_assert (!__is_trivially_assignable (DT &, const DT &), "");
+static_assert (__is_assignable (DT &, const DT &), "");
+static_assert (__is_trivially_constructible (DT, const DT &), "");
