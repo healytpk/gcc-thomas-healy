@@ -31885,10 +31885,27 @@ The constructors of the derived class initialize the base class
 subobject as usual, and its destructor destroys it.  Qualifiers apply
 along the whole path to a base class, so a class derived from
 @code{eternal_string} also sees its @code{std::string} subobject as
-@code{const}.  An explicit conversion that casts away constness, such as
-@code{const_cast} or a C-style cast, can still reach the unqualified
-base class; modifying a @code{const} base class subobject through such
-a conversion has undefined behavior.
+@code{const}.
+
+The base class subobject is @code{const} in the member functions of
+@code{eternal_string} too.  To modify it, cast the qualifiers away.  As
+a further extension, @code{const_cast} can convert to a base class reached
+through qualified base-specifiers, so that
+
+@smallexample
+void eternal_string::clear_all ()
+@{
+  const_cast<std::string &> (*this).clear ();
+@}
+@end smallexample
+
+@noindent
+means @code{const_cast<std::string &>
+(static_cast<const std::string &> (*this))}; this works for pointers
+too.  A qualified base class subobject is not itself a @code{const}
+object, so modifying it this way is well-defined, also in a constant
+expression (for example in a @code{constexpr} or @code{consteval}
+function), as long as the complete object is not @code{const}.
 
 Cv-qualifiers that come from a typedef or a template argument naming
 the base class are still ignored, as ISO C++ requires; only those

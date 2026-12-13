@@ -9776,6 +9776,40 @@ build_const_cast_1 (location_t loc, tree dst_type, tree expr,
 	return error_mark_node;
     }
 
+  /* GNU extension (qualified inheritance): const_cast can also convert
+     to a base class reached through cv-qualified base-specifiers, as in
+       class eternal_string : public const string { ... };
+       const_cast<string &> (*this)
+     which is static_cast<const string &> (*this) with the const then
+     cast away.  (A C-style cast, which passes VALID_P, already does
+     that.)  */
+  if (!valid_p
+      && TYPE_PTR_P (src_type) && TYPE_PTR_P (dst_type)
+      && CLASS_TYPE_P (TREE_TYPE (src_type))
+      && CLASS_TYPE_P (TREE_TYPE (dst_type))
+      && !same_type_ignoring_top_level_qualifiers_p (TREE_TYPE (src_type),
+						     TREE_TYPE (dst_type))
+      && COMPLETE_TYPE_P (complete_type (TREE_TYPE (src_type)))
+      && DERIVED_FROM_P (TREE_TYPE (dst_type), TREE_TYPE (src_type))
+      && base_cv_quals (TREE_TYPE (src_type), TREE_TYPE (dst_type)))
+    {
+      tree derived = TREE_TYPE (src_type);
+      tree base = TYPE_MAIN_VARIANT (TREE_TYPE (dst_type));
+      base = cp_build_qualified_type
+	(base, cv_qualifier (cp_type_quals (derived)
+			     | base_cv_quals (derived, base)));
+      tree via = (reference_type
+		  ? cp_build_reference_type (base,
+					     TYPE_REF_IS_RVALUE (reference_type))
+		  : build_pointer_type (base));
+      expr = build_static_cast (loc, via, expr, complain);
+      if (expr == error_mark_node)
+	return error_mark_node;
+      return build_const_cast_1 (loc,
+				 reference_type ? reference_type : dst_type,
+				 expr, complain, NULL);
+    }
+
   if (TYPE_PTR_P (src_type) || TYPE_PTRDATAMEM_P (src_type))
     {
       if (comp_ptr_ttypes_const (dst_type, src_type, bounds_none))
