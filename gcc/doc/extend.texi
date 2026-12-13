@@ -31844,7 +31844,12 @@ public:
 
 The base class subobject is then treated as a cv-qualified object
 wherever it is reached through the derived class, much like a
-cv-qualified non-static data member:
+cv-qualified non-static data member, except within the derived class
+itself.  The member functions of the derived class (including those of
+its nested classes and lambdas within them) and its friends see the
+base class without the qualifiers written in its base-specifiers, so
+they can modify it; this follows the same rules as access to private
+members.  Everywhere else:
 
 @itemize @bullet
 @item
@@ -31854,10 +31859,9 @@ An @code{eternal_string} converts to @code{const std::string &} or
 
 @item
 Only the @code{const} member functions of @code{std::string} can be
-called on an @code{eternal_string}, both by users of the class and in
-the member functions of @code{eternal_string} itself.  The derived class
-can still have non-@code{const} member functions of its own, such as
-@code{use} above.
+called on an @code{eternal_string}.  The member functions of
+@code{eternal_string} itself, such as @code{use} above, can call any
+member function of @code{std::string}.
 
 @item
 Non-static data members of the base class are @code{const} (except for
@@ -31885,7 +31889,9 @@ The constructors of the derived class initialize the base class
 subobject as usual, and its destructor destroys it.  Qualifiers apply
 along the whole path to a base class, so a class derived from
 @code{eternal_string} also sees its @code{std::string} subobject as
-@code{const}.  An explicit conversion that casts away constness, such as
+@code{const}: only @code{eternal_string}, which wrote the qualified
+base-specifier, is exempt.  The implicitly-declared special member
+functions described above behave the same wherever they are used.  An explicit conversion that casts away constness, such as
 @code{const_cast} or a C-style cast, can still reach the unqualified
 base class; modifying a @code{const} base class subobject through such
 a conversion has undefined behavior.

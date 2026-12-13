@@ -8,7 +8,7 @@ struct string {
   string () : len (0), cache (0) {}
   string (const char *) : len (1), cache (0) {}
   int size () const { return len; }
-  void append (const char *) { ++len; }	// { dg-message "in call to" }
+  void append (const char *) { ++len; }	// { dg-message "in call to" "" { target *-*-* } }
   void touch () const { cache = 1; }
 };
 
@@ -17,9 +17,13 @@ struct eternal_string : public const string {
   int count = 0;
   void reset () { count = 0; }		// own non-const member function: OK
   int length () const { return size (); }
-  void bad1 () { append ("x"); }	// { dg-error "discards qualifiers of its base class" }
-  void bad2 () { len = 3; }		// { dg-error "read-only" }
-  void ok () { cache = 3; }		// mutable member: OK
+  // eternal_string's own member functions can modify the base.
+  void ok1 () { append ("x"); }
+  void ok2 () { len = 3; }
+  void ok3 () { string &r = *this; r.append ("y"); }
+  void ok4 () { cache = 3; }
+  // ...but not through a const member function.
+  void bad () const { append ("x"); }	// { dg-error "discards qualifiers" }
 };
 
 void f (const string &);

@@ -638,7 +638,7 @@ static bool skip_qualified_base_assign_p (tree, tree, tree, int);
 static tree
 qualify_base_subobject (tree expr, tree binfo)
 {
-  int quals = binfo_cv_quals (binfo);
+  int quals = binfo_cv_quals (binfo, false);
   if (quals == TYPE_UNQUALIFIED || error_operand_p (expr))
     return expr;
   tree type = TREE_TYPE (expr);
@@ -862,7 +862,7 @@ do_build_copy_assign (tree fndecl)
 	  /* Qualified inheritance: a cv-qualified base without a suitably
 	     qualified assignment operator is left unchanged.  This must
 	     agree with synthesized_method_base_walk.  */
-	  if (binfo_cv_quals (base_binfo) != TYPE_UNQUALIFIED
+	  if (binfo_cv_quals (base_binfo, false) != TYPE_UNQUALIFIED
 	      && skip_qualified_base_assign_p
 		   (base_binfo, assign_op_identifier,
 		    cp_build_reference_type (TREE_TYPE (converted_parm),
@@ -871,16 +871,28 @@ do_build_copy_assign (tree fndecl)
 	    continue;
 	  /* Call the base class assignment operator.  */
 	  releasing_vec parmvec (make_tree_vector_single (converted_parm));
-	  tree call = build_special_member_call (class_ref,
+	  tree object = class_ref;
+	  tree path = base_binfo;
+	  if (binfo_cv_quals (base_binfo, false) != TYPE_UNQUALIFIED)
+	    {
+	      /* Qualified inheritance: call it on the cv-qualified base
+		 subobject, as synthesized_method_base_walk assumed, even
+		 though the base is not qualified within this class.  */
+	      object = build_base_path (PLUS_EXPR, class_ref, base_binfo, 1,
+					tf_warning_or_error);
+	      object = qualify_base_subobject (object, base_binfo);
+	      path = TYPE_BINFO (BINFO_TYPE (base_binfo));
+	    }
+	  tree call = build_special_member_call (object,
 						 assign_op_identifier,
 						 &parmvec,
-						 base_binfo,
+						 path,
 						 flags,
 						 tf_warning_or_error);
 	  /* The result of a volatile-qualified assignment operator of a
 	     volatile base is discarded on purpose; don't warn about not
 	     accessing it.  */
-	  if (binfo_cv_quals (base_binfo) & TYPE_QUAL_VOLATILE)
+	  if (binfo_cv_quals (base_binfo, false) & TYPE_QUAL_VOLATILE)
 	    call = convert_to_void (call, ICV_CAST, tf_error);
 	  finish_expr_stmt (call);
 	}
@@ -3005,7 +3017,7 @@ static bool
 skip_qualified_base_assign_p (tree base_binfo, tree fnname, tree argtype,
 			      int flags)
 {
-  int quals = binfo_cv_quals (base_binfo);
+  int quals = binfo_cv_quals (base_binfo, false);
   if (quals == TYPE_UNQUALIFIED)
     return false;
 
@@ -3057,7 +3069,7 @@ synthesized_method_base_walk (tree binfo, tree base_binfo,
      can be cv-qualified, like a cv-qualified non-static data member:
      a copy or move takes it from a cv-qualified source, and an
      assignment assigns to a cv-qualified object.  */
-  int base_quals = binfo_cv_quals (base_binfo);
+  int base_quals = binfo_cv_quals (base_binfo, false);
 
   if (SFK_COPY_P (sfk) || SFK_MOVE_P (sfk))
     argtype = build_stub_type (BINFO_TYPE (base_binfo),

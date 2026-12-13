@@ -42,15 +42,17 @@ test (V &v, D &d, C2 &c2)
 void
 CV::f ()
 {
+  // The qualifiers don't apply within CV itself.
   mcv ();
-  mc ();			// { dg-error "discards qualifiers" }
-  mv ();			// { dg-error "discards qualifiers" }
+  mc ();
+  mv ();
+  m ();
   const volatile B &b = *this;
-  const B &b2 = *this;		// { dg-error "binding reference" }
+  B &b2 = *this;
 }
 
 // Templates.
-template <class T> struct E : public const T { void g () { this->m (); } };	// { dg-error "discards qualifiers" }
+template <class T> struct E : public const T { void g () { this->m (); } };
 template <class T> struct F : public T {};
 template <class... Ts> struct P : public const Ts... {};
 struct A { void am (); };
