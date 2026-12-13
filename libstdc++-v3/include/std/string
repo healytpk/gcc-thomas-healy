@@ -136,8 +136,9 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
    *  An eternal_string is a std::string that nobody can modify: through
    *  qualified inheritance its string base is const, so it converts to
    *  const std::string& (but not std::string&) and only the const member
-   *  functions of std::string can be called on it.  It cannot be assigned
-   *  to.
+   *  functions of std::string can be called on it.  Assigning to it does
+   *  not change any characters either: like std::string_view, it is made
+   *  to refer to other characters.
    *
    *  It does not copy the characters it is constructed from: its string
    *  base refers to them directly, with a capacity equal to their length
@@ -170,14 +171,42 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 	_M_refer(__str.data(), __str.size());
     }
 
-    // The value of an eternal_string never changes.
-    eternal_string& operator=(const eternal_string&) = delete;
+    /// Refer to the same characters as @a __str.
+    _GLIBCXX20_CONSTEXPR
+    eternal_string&
+    operator=(const eternal_string& __str) noexcept
+    {
+      if (__str._M_is_local())
+	_M_detach();
+      else
+	_M_refer(__str.data(), __str.size());
+      return *this;
+    }
+
+    /**
+     *  @brief  Refer to another null-terminated string without copying it.
+     *  @param  __s  The address of a null-terminated string, which must
+     *               outlive this object.
+     */
+    _GLIBCXX20_CONSTEXPR
+    eternal_string&
+    operator=(const char* __s) noexcept
+    {
+      _M_refer(__s, string::traits_type::length(__s));
+      return *this;
+    }
 
     _GLIBCXX20_CONSTEXPR
     ~eternal_string()
+    { _M_detach(); }
+
+  private:
+    // The characters are not ours: point the string base back at its
+    // (empty) local buffer, so that it never frees them.
+    _GLIBCXX20_CONSTEXPR
+    void
+    _M_detach() noexcept
     {
-      // The characters are not ours: point the string base back at its
-      // local buffer before its destructor runs, so it frees nothing.
       string& __s = cvbase_cast<string&>(*this);
       if (!__s._M_is_local())
 	{
@@ -187,7 +216,6 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 	}
     }
 
-  private:
     // Make the string base refer to the __len characters at __p, which
     // are followed by a null character.  The capacity is __len, except
     // that std::string requires a string outside its local buffer to

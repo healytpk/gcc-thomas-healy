@@ -36,3 +36,20 @@ test02()
 }
 
 static_assert( test02() );
+
+constexpr bool
+test03()
+{
+  std::eternal_string e(text);
+  std::eternal_string f("short");
+  e = f;
+  if (e != "short" || e.data() != f.data())
+    return false;
+  e = text;
+  if (e.data() != text)
+    return false;
+  e = std::eternal_string();
+  return e.empty();
+}
+
+static_assert( test03() );

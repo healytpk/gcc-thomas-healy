@@ -15,8 +15,15 @@ static_assert(std::is_convertible<std::eternal_string&,
 				  const std::string&>::value, "const&");
 static_assert(!std::is_convertible<std::eternal_string&,
 				   std::string&>::value, "not &");
-static_assert(!std::is_copy_assignable<std::eternal_string>::value,
-	      "no assignment");
+static_assert(std::is_nothrow_copy_constructible<std::eternal_string>::value,
+	      "copy constructible");
+static_assert(std::is_nothrow_copy_assignable<std::eternal_string>::value,
+	      "copy assignable");
+static_assert(std::is_nothrow_move_assignable<std::eternal_string>::value,
+	      "move assignable");
+static_assert(std::is_nothrow_assignable<std::eternal_string&,
+					 const char*>::value,
+	      "assignable from const char*");
 static_assert(std::is_nothrow_constructible<std::eternal_string,
 					    const char*>::value, "noexcept");
 
@@ -54,6 +61,46 @@ test01()
   VERIFY( __gnu_test::counter::get()._M_increments == 0 );
 }
 
+const char other_text[] = "another string that is too long to be local";
+
+void
+test03()
+{
+  // Assignment refers to other characters; it copies and frees nothing.
+  __gnu_test::counter::reset();
+  {
+    std::eternal_string e(long_text);
+    std::eternal_string o(other_text);
+    e = o;
+    VERIFY( e.data() == other_text && e == other_text );
+    VERIFY( o.data() == other_text );
+    VERIFY( e.capacity() == e.size() );
+
+    e = long_text;
+    VERIFY( e.data() == long_text && e.size() == sizeof(long_text) - 1 );
+
+    e = "abc";
+    VERIFY( e == "abc" && e.capacity() == 15 );
+
+    std::eternal_string def;
+    e = def;		// Back to empty.
+    VERIFY( e.empty() );
+    def = o;
+    VERIFY( def.data() == other_text );
+
+    e = e;		// Self-assignment.
+    VERIFY( e.empty() );
+    def = def;
+    VERIFY( def.data() == other_text );
+
+    std::eternal_string m;
+    m = std::move(o);
+    VERIFY( m.data() == other_text && o.data() == other_text );
+  }
+  VERIFY( __gnu_test::counter::count() == 0 );
+  VERIFY( __gnu_test::counter::get()._M_increments == 0 );
+}
+
 void
 test02()
 {
@@ -80,4 +127,5 @@ main()
 {
   test01();
   test02();
+  test03();
 }

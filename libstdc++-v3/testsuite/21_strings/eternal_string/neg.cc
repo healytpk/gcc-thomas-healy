@@ -11,9 +11,11 @@ test01()
   e.clear();		// { dg-error "discards qualifiers" }
   e[0] = 'x';		// { dg-error "read-only" }
   std::string& r = e;	// { dg-error "discards qualifiers" }
-  e = e;		// { dg-error "deleted" }
+  e = e;		// OK, refers to the same characters.
+  e = "xyz";		// OK, refers to other characters.
   std::string s = e;	// OK, a copy.
   s += "d";
+  e = s;		// { dg-error "no match" }
   std::eternal_string f(s);	// { dg-error "conversion|no match" }
 }
 

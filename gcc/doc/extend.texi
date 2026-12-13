@@ -31970,8 +31970,11 @@ length (but at least that of the small-string buffer, as
 @code{std::string} requires), and its destructor makes sure they are
 never freed.  So the
 characters must outlive the @code{eternal_string} and its copies, as a
-string literal does.  Copies refer to the same characters, and an
-@code{eternal_string} cannot be assigned to.  Since it allocates no
+string literal does.  Copies refer to the same characters.  Assigning
+another @code{eternal_string} or the address of a null-terminated
+string to an @code{eternal_string} does not modify any characters
+either: like @code{std::string_view}, it then refers to the new
+characters, again without copying them.  Since it allocates no
 memory, it can be a @code{constexpr} variable in C++20:
 
 @smallexample
