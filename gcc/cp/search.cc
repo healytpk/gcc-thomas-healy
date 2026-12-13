@@ -426,33 +426,8 @@ dcast_base_hint (tree subtype, tree target)
 
 bool cp_qualified_bases_p;
 
-/* Return true if the code being compiled is part of class TYPE for the
-   purposes of qualified inheritance: a member function of TYPE or of a
-   class nested in it (including a lambda in one), or a friend of TYPE.
-   Those see the base classes of TYPE without the cv-qualifiers written
-   in TYPE's base-specifiers, as they see its private members.  */
-
-static bool
-qualified_base_owner_p (tree type)
-{
-  type = TYPE_MAIN_VARIANT (type);
-  for (tree cls = current_nonlambda_class_type (); cls;
-       cls = decl_type_context (TYPE_NAME (cls)))
-    if (same_type_p (TYPE_MAIN_VARIANT (cls), type))
-      return true;
-  if (current_function_decl
-      && TREE_CODE (current_function_decl) == FUNCTION_DECL
-      && is_friend (type, current_function_decl))
-    return true;
-  if (current_class_type && is_friend (type, current_class_type))
-    return true;
-  return false;
-}
-
-static int binfo_cv_quals_1 (tree, bool);
-
 static int
-vbase_cv_quals (tree vbinfo, bool in_context)
+vbase_cv_quals (tree vbinfo)
 {
   /* A virtual base is shared by every path to it, so it is only as
      qualified as the least qualified of those paths.  The binfos of the
@@ -472,49 +447,31 @@ vbase_cv_quals (tree vbinfo, bool in_context)
 	  {
 	    found = true;
 	    /* A virtual base-specifier is never cv-qualified.  */
-	    quals &= binfo_cv_quals_1 (derived, in_context);
+	    quals &= binfo_cv_quals (derived);
 	    break;
 	  }
     }
   return found ? quals : TYPE_UNQUALIFIED;
 }
 
-static int
-binfo_cv_quals_1 (tree binfo, bool in_context)
+/* Return the cv-qualifiers that the base class subobject BINFO picks up
+   from the qualified base-specifiers on the path(s) to it from the most
+   derived class of its hierarchy.  */
+
+int
+binfo_cv_quals (tree binfo)
 {
+  if (!cp_qualified_bases_p)
+    return TYPE_UNQUALIFIED;
+
   int quals = TYPE_UNQUALIFIED;
   for (; binfo; binfo = BINFO_INHERITANCE_CHAIN (binfo))
     {
       if (BINFO_VIRTUAL_P (binfo))
-	return quals | vbase_cv_quals (binfo, in_context);
-      int edge = BINFO_BASE_CV_QUALS (binfo);
-      /* The qualifiers of a base-specifier don't apply within the class
-	 that wrote it.  */
-      if (edge != TYPE_UNQUALIFIED
-	  && in_context
-	  && BINFO_INHERITANCE_CHAIN (binfo)
-	  && qualified_base_owner_p
-	       (BINFO_TYPE (BINFO_INHERITANCE_CHAIN (binfo))))
-	edge = TYPE_UNQUALIFIED;
-      quals |= edge;
+	return quals | vbase_cv_quals (binfo);
+      quals |= BINFO_BASE_CV_QUALS (binfo);
     }
   return quals;
-}
-
-/* Return the cv-qualifiers that the base class subobject BINFO picks up
-   from the qualified base-specifiers on the path(s) to it from the most
-   derived class of its hierarchy.  If IN_CONTEXT, as seen from the code
-   being compiled: the qualifiers of a base-specifier don't apply in the
-   member functions and friends of the class that wrote it.  Otherwise
-   (for the implicitly-declared special member functions, whose behavior
-   must not depend on where they are first needed) all apply.  */
-
-int
-binfo_cv_quals (tree binfo, bool in_context /* = true */)
-{
-  if (!cp_qualified_bases_p)
-    return TYPE_UNQUALIFIED;
-  return binfo_cv_quals_1 (binfo, in_context);
 }
 
 /* As binfo_cv_quals, but for the subobject BINFO of an object of class

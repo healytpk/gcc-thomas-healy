@@ -8485,7 +8485,7 @@ extern tree lookup_base                         (tree, tree, base_access,
 						 HOST_WIDE_INT = -1);
 extern tree dcast_base_hint			(tree, tree);
 extern bool cp_qualified_bases_p;
-extern int binfo_cv_quals			(tree, bool = true);
+extern int binfo_cv_quals			(tree);
 extern int subobject_cv_quals			(tree, tree);
 extern int base_cv_quals			(tree, tree);
 extern int accessible_p				(tree, tree, bool);
