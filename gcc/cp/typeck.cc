@@ -3055,6 +3055,8 @@ build_class_member_access_expr (cp_expr object, tree member,
       bool null_object_p;
       cv_qualifier type_quals;
       tree member_type;
+      /* Qualifiers picked up from qualified inheritance.  */
+      int base_quals = TYPE_UNQUALIFIED;
 
       if (INDIRECT_REF_P (object))
 	null_object_p =
@@ -3096,6 +3098,8 @@ build_class_member_access_expr (cp_expr object, tree member,
 	      return error_mark_node;
 	    }
 
+	  base_quals = subobject_cv_quals (object_type, binfo);
+
 	  /* Convert to the base.  */
 	  object = build_base_path (PLUS_EXPR, object, binfo,
 				    /*nonnull=*/1, complain);
@@ -3134,8 +3138,9 @@ build_class_member_access_expr (cp_expr object, tree member,
       member_type = TREE_TYPE (member);
       if (!TYPE_REF_P (member_type))
 	{
-	  type_quals = (cp_type_quals (member_type)
-			| cp_type_quals (object_type));
+	  type_quals = cv_qualifier (cp_type_quals (member_type)
+				     | cp_type_quals (object_type)
+				     | base_quals);
 
 	  /* A field is const (volatile) if the enclosing object, or the
 	     field itself, is const (volatile).  But, a mutable field is
@@ -4522,12 +4527,26 @@ get_member_function_from_ptrfunc (tree *instance_ptrptr, tree function,
       if (!same_type_ignoring_top_level_qualifiers_p
 	  (basetype, TREE_TYPE (TREE_TYPE (instance_ptr))))
 	{
-	  basetype = lookup_base (TREE_TYPE (TREE_TYPE (instance_ptr)),
-				  basetype, ba_check, NULL, complain);
+	  tree objtype = TREE_TYPE (TREE_TYPE (instance_ptr));
+	  basetype = lookup_base (objtype, basetype, ba_check, NULL, complain);
+	  int base_quals = subobject_cv_quals (objtype, basetype);
 	  instance_ptr = build_base_path (PLUS_EXPR, instance_ptr, basetype,
 					  1, complain);
 	  if (instance_ptr == error_mark_node)
 	    return error_mark_node;
+	  /* With qualified inheritance the base subobject may be more
+	     qualified than the object; the 'this' argument conversion
+	     then rejects a less qualified member function.  */
+	  if (base_quals != TYPE_UNQUALIFIED)
+	    {
+	      tree ptype = TREE_TYPE (TREE_TYPE (instance_ptr));
+	      ptype = cp_build_qualified_type (ptype,
+					       cv_qualifier
+						 (cp_type_quals (ptype)
+						  | base_quals));
+	      instance_ptr = build_nop (build_pointer_type (ptype),
+					instance_ptr);
+	    }
 	}
       /* ...and then the delta in the PMF.  */
       instance_ptr = fold_build_pointer_plus (instance_ptr, delta);

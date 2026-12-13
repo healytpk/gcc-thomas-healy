@@ -31370,6 +31370,8 @@ Predefined Macros,cpp,The GNU C Preprocessor}).
                         each needed template instantiation is emitted.
 * Bound member functions:: You can extract a function pointer to the
                         method denoted by a @samp{->*} or @samp{.*} expression.
+* Qualified Inheritance:: Base classes that are @code{const} or
+                        @code{volatile} within the derived class.
 * C++ Attributes::      Variable, function, and type attributes for C++ only.
 * Function Multiversioning::   Declaring multiple function versions.
 * Type Traits::         Compiler support for type traits.
@@ -31819,6 +31821,70 @@ fptr p1 = (fptr)(&A::foo);
 
 @opindex Wno-pmf-conversions
 You must specify @option{-Wno-pmf-conversions} to use this extension.
+
+@node Qualified Inheritance
+@section Qualified Inheritance
+@cindex qualified inheritance
+@cindex base class, cv-qualified
+@cindex @code{const} base class
+
+As an extension, G++ allows a base-specifier to be cv-qualified with
+@code{const}, @code{volatile} or both, in any order among the
+access-specifier and the base class name:
+
+@smallexample
+class eternal_string : public const std::string
+@{
+  unsigned m_uses = 0;
+public:
+  eternal_string (const char *s) : std::string (s) @{@}
+  const char *use () @{ ++m_uses; return c_str (); @}
+@};
+@end smallexample
+
+The base class subobject is then treated as a cv-qualified object
+wherever it is reached through the derived class, much like a
+cv-qualified non-static data member:
+
+@itemize @bullet
+@item
+An @code{eternal_string} converts to @code{const std::string &} or
+@code{const std::string *}, but not to @code{std::string &} or
+@code{std::string *}.
+
+@item
+Only the @code{const} member functions of @code{std::string} can be
+called on an @code{eternal_string}, both by users of the class and in
+the member functions of @code{eternal_string} itself.  The derived class
+can still have non-@code{const} member functions of its own, such as
+@code{use} above.
+
+@item
+Non-static data members of the base class are @code{const} (except for
+@code{mutable} members) when accessed through the derived class,
+including through a pointer to member.
+
+@item
+As for a @code{const} member, the implicitly-declared copy and move
+assignment operators of the derived class are defined as deleted, and
+its implicitly-declared move constructor copies the base class
+subobject instead of moving it.
+@end itemize
+
+The constructors of the derived class initialize the base class
+subobject as usual, and its destructor destroys it.  Qualifiers apply
+along the whole path to a base class, so a class derived from
+@code{eternal_string} also sees its @code{std::string} subobject as
+@code{const}.  An explicit conversion that casts away constness, such as
+@code{const_cast} or a C-style cast, can still reach the unqualified
+base class; modifying a @code{const} base class subobject through such
+a conversion has undefined behavior.
+
+Cv-qualifiers that come from a typedef or a template argument naming
+the base class are still ignored, as ISO C++ requires; only those
+written in the base-specifier itself qualify the base class.  A virtual
+base class cannot be cv-qualified.  With @option{-Wpedantic}, G++
+warns about qualified base-specifiers.
 
 @node C++ Attributes
 @section C++-Specific Variable, Function, and Type Attributes

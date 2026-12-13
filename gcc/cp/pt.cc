@@ -13079,6 +13079,15 @@ instantiate_class_template (tree type)
               if (base == error_mark_node)
                 continue;
 
+	      /* Qualified inheritance: cv-qualifiers that come from the
+		 template argument are ignored (DR 484); those written in
+		 the base-specifier are kept.  */
+	      if (TYPE_P (base))
+		base = cp_build_qualified_type (TYPE_MAIN_VARIANT (base),
+						cv_qualifier
+						  (BINFO_BASE_CV_QUALS
+						     (pbase_binfo)));
+
 	      tree acc = access;
 	      if (annotations)
 		/* Make sure each direct base from the pack has its unique

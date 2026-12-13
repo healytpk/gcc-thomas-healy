@@ -5950,6 +5950,11 @@ trees_in::core_bools (tree t, bits_in& bits)
   RB (t->base.addressable_flag);
   RB (t->base.volatile_flag);
   RB (t->base.readonly_flag);
+  /* A qualified base class (BINFO_CONST_BASE_P and
+     BINFO_VOLATILE_BASE_P) from an imported module.  */
+  if (code == TREE_BINFO
+      && (t->base.volatile_flag || t->base.readonly_flag))
+    cp_qualified_bases_p = true;
   /* base.asm_written_flag is not streamed.  */
   RB (t->base.nowarning_flag);
   /* base.visited is not streamed.  */

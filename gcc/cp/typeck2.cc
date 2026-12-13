@@ -2660,8 +2660,11 @@ build_m_component_ref (tree datum, tree component, tsubst_flags_t complain)
 	 things are not as complex as they are for references to
 	 non-static data members.  */
       type = cp_build_qualified_type (type,
-				      (cp_type_quals (type)
-				       | cp_type_quals (TREE_TYPE (datum))));
+				      cv_qualifier
+					(cp_type_quals (type)
+					 | cp_type_quals (TREE_TYPE (datum))
+					 | subobject_cv_quals (objtype,
+							       binfo)));
 
       datum = cp_build_addr_expr (datum, complain);
 

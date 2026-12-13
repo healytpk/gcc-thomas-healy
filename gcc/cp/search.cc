@@ -418,6 +418,105 @@ dcast_base_hint (tree subtype, tree target)
   return data.offset ? data.offset : ssize_int (-2);
 }
 
+/* GNU extension: qualified inheritance.
+
+   Set once a cv-qualified base-specifier has been seen, so that the
+   functions below cost nothing in programs that do not use the
+   extension.  */
+
+bool cp_qualified_bases_p;
+
+static int
+vbase_cv_quals (tree vbinfo)
+{
+  /* A virtual base is shared by every path to it, so it is only as
+     qualified as the least qualified of those paths.  The binfos of the
+     whole hierarchy are chained in inheritance graph order from its
+     root, so look for every binfo of which VBINFO is a direct base.  */
+  tree root = vbinfo;
+  while (BINFO_INHERITANCE_CHAIN (root))
+    root = BINFO_INHERITANCE_CHAIN (root);
+
+  int quals = TYPE_QUAL_CONST | TYPE_QUAL_VOLATILE;
+  bool found = false;
+  for (tree derived = root; derived && quals; derived = TREE_CHAIN (derived))
+    {
+      tree base_binfo;
+      for (int i = 0; BINFO_BASE_ITERATE (derived, i, base_binfo); i++)
+	if (base_binfo == vbinfo)
+	  {
+	    found = true;
+	    /* A virtual base-specifier is never cv-qualified.  */
+	    quals &= binfo_cv_quals (derived);
+	    break;
+	  }
+    }
+  return found ? quals : TYPE_UNQUALIFIED;
+}
+
+/* Return the cv-qualifiers that the base class subobject BINFO picks up
+   from the qualified base-specifiers on the path(s) to it from the most
+   derived class of its hierarchy.  */
+
+int
+binfo_cv_quals (tree binfo)
+{
+  if (!cp_qualified_bases_p)
+    return TYPE_UNQUALIFIED;
+
+  int quals = TYPE_UNQUALIFIED;
+  for (; binfo; binfo = BINFO_INHERITANCE_CHAIN (binfo))
+    {
+      if (BINFO_VIRTUAL_P (binfo))
+	return quals | vbase_cv_quals (binfo);
+      quals |= BINFO_BASE_CV_QUALS (binfo);
+    }
+  return quals;
+}
+
+/* As binfo_cv_quals, but for the subobject BINFO of an object of class
+   type DERIVED, where BINFO may belong to the hierarchy of a base of
+   DERIVED rather than to that of DERIVED itself.  */
+
+int
+subobject_cv_quals (tree derived, tree binfo)
+{
+  if (!cp_qualified_bases_p || !binfo || binfo == error_mark_node)
+    return TYPE_UNQUALIFIED;
+
+  int quals = binfo_cv_quals (binfo);
+  tree root = binfo;
+  while (BINFO_INHERITANCE_CHAIN (root))
+    root = BINFO_INHERITANCE_CHAIN (root);
+  if (derived && TYPE_P (derived))
+    quals |= base_cv_quals (derived, BINFO_TYPE (root));
+  return quals;
+}
+
+/* Return the cv-qualifiers that the base class subobject of type BASE
+   picks up in an object of class type DERIVED, or TYPE_UNQUALIFIED if
+   BASE is not a unique base of DERIVED.  */
+
+int
+base_cv_quals (tree derived, tree base)
+{
+  if (!cp_qualified_bases_p)
+    return TYPE_UNQUALIFIED;
+
+  derived = TYPE_MAIN_VARIANT (derived);
+  base = TYPE_MAIN_VARIANT (base);
+  if (derived == base
+      || !CLASS_TYPE_P (derived) || !CLASS_TYPE_P (base)
+      || !COMPLETE_TYPE_P (derived) || !TYPE_BINFO (derived))
+    return TYPE_UNQUALIFIED;
+
+  base_kind kind;
+  tree binfo = lookup_base (derived, base, ba_any, &kind, tf_none);
+  if (!binfo || binfo == error_mark_node)
+    return TYPE_UNQUALIFIED;
+  return binfo_cv_quals (binfo);
+}
+
 /* Search for a member with name NAME in a multiple inheritance
    lattice specified by TYPE.  If it does not exist, return NULL_TREE.
    If the member is ambiguously referenced, return `error_mark_node'.

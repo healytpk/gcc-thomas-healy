@@ -3053,6 +3053,21 @@ struct GTY(()) lang_type {
 
 /* Nonzero if this BINFO is a primary base class.  */
 #define BINFO_PRIMARY_P(NODE) BINFO_FLAG_5(NODE)
+
+/* GNU extension: qualified inheritance.  Nonzero if the base-specifier
+   that introduced the (non-virtual) base BINFO into its immediately
+   derived class was const (volatile) qualified, as in
+     struct D : public const B { ... };
+   The qualifiers of a base class subobject accumulate along the path
+   from the most derived class; see binfo_cv_quals.  */
+#define BINFO_CONST_BASE_P(NODE) (TREE_BINFO_CHECK (NODE)->base.readonly_flag)
+#define BINFO_VOLATILE_BASE_P(NODE) \
+  (TREE_BINFO_CHECK (NODE)->base.volatile_flag)
+
+/* The cv-qualifiers written in the base-specifier for BINFO.  */
+#define BINFO_BASE_CV_QUALS(NODE)				\
+  ((BINFO_CONST_BASE_P (NODE) ? TYPE_QUAL_CONST : 0)		\
+   | (BINFO_VOLATILE_BASE_P (NODE) ? TYPE_QUAL_VOLATILE : 0))
 
 /* A vec<tree_pair_s> of the vcall indices associated with the class
    NODE.  The PURPOSE of each element is a FUNCTION_DECL for a virtual
@@ -8469,6 +8484,10 @@ extern tree lookup_base                         (tree, tree, base_access,
 						 base_kind *, tsubst_flags_t,
 						 HOST_WIDE_INT = -1);
 extern tree dcast_base_hint			(tree, tree);
+extern bool cp_qualified_bases_p;
+extern int binfo_cv_quals			(tree);
+extern int subobject_cv_quals			(tree, tree);
+extern int base_cv_quals			(tree, tree);
 extern int accessible_p				(tree, tree, bool);
 extern int accessible_in_template_p		(tree, tree);
 extern tree lookup_field			(tree, tree, int, bool);
@@ -8641,7 +8660,8 @@ extern tree finish_template_template_parm       (tree, tree);
 extern tree begin_class_definition		(tree);
 extern void finish_template_decl		(tree);
 extern tree finish_template_type		(tree, tree, int);
-extern tree finish_base_specifier		(tree, tree, bool, tree);
+extern tree finish_base_specifier		(tree, tree, bool, tree,
+						 int = TYPE_UNQUALIFIED);
 extern void finish_member_declaration		(tree);
 extern bool outer_automatic_var_p		(tree);
 extern bool parsing_lambda_declarator		();

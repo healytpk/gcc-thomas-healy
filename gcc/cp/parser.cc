@@ -32791,6 +32791,11 @@ cp_parser_base_specifier (cp_parser* parser)
   bool duplicate_virtual_error_issued_p = false;
   bool duplicate_access_error_issued_p = false;
   bool class_scope_p, template_p;
+  /* GNU extension: qualified inheritance.  The cv-qualifiers in
+       class eternal_string : public const string { ... };
+     apply to the base class subobject.  */
+  int base_quals = TYPE_UNQUALIFIED;
+  location_t base_quals_loc = UNKNOWN_LOCATION;
   tree access = access_default_node;
   tree type;
   location_t attrs_loc = cp_lexer_peek_token (parser->lexer)->location;
@@ -32862,11 +32867,29 @@ cp_parser_base_specifier (cp_parser* parser)
 
 	  break;
 
+	case RID_CONST:
+	case RID_VOLATILE:
+	  {
+	    int qual = (token->keyword == RID_CONST
+			? TYPE_QUAL_CONST : TYPE_QUAL_VOLATILE);
+	    if (base_quals & qual)
+	      error_at (token->location, "duplicate %qE in base-specifier",
+			token->u.value);
+	    if (base_quals_loc == UNKNOWN_LOCATION)
+	      base_quals_loc = token->location;
+	    base_quals |= qual;
+	    cp_lexer_consume_token (parser->lexer);
+	  }
+	  break;
+
 	default:
 	  done = true;
 	  break;
 	}
     }
+  if (base_quals != TYPE_UNQUALIFIED)
+    pedwarn (base_quals_loc, OPT_Wpedantic,
+	     "ISO C++ forbids cv-qualifiers in a base-specifier");
   /* It is not uncommon to see programs mechanically, erroneously, use
      the 'typename' keyword to denote (dependent) qualified types
      as base classes.  The diagnostic is deferred because if typename is
@@ -32942,7 +32965,8 @@ cp_parser_base_specifier (cp_parser* parser)
   if (type == error_mark_node)
     return error_mark_node;
 
-  return finish_base_specifier (type, access, virtual_p, annotations);
+  return finish_base_specifier (type, access, virtual_p, annotations,
+				base_quals);
 }
 
 /* Exception handling [gram.exception] */

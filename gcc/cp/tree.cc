@@ -2261,6 +2261,10 @@ copy_binfo (tree binfo, tree type, tree t, tree *igo_prev, int virt)
 
       BINFO_OFFSET (new_binfo) = BINFO_OFFSET (binfo);
       BINFO_VIRTUALS (new_binfo) = BINFO_VIRTUALS (binfo);
+      /* Qualified inheritance: keep the cv-qualifiers of the
+	 base-specifier for this (non-virtual) base.  */
+      BINFO_CONST_BASE_P (new_binfo) = BINFO_CONST_BASE_P (binfo);
+      BINFO_VOLATILE_BASE_P (new_binfo) = BINFO_VOLATILE_BASE_P (binfo);
 
       /* We do not need to copy the accesses, as they are read only.  */
       BINFO_BASE_ACCESSES (new_binfo) = BINFO_BASE_ACCESSES (binfo);

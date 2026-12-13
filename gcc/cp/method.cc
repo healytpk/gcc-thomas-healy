@@ -629,6 +629,23 @@ binfo_inherited_from (tree binfo, tree init_binfo, tree inh)
   return false;
 }
 
+/* EXPR is the base class subobject BINFO of a class object.  With
+   qualified inheritance (a GNU extension) that subobject may be
+   cv-qualified; if so, return EXPR with the qualifiers added.  */
+
+static tree
+qualify_base_subobject (tree expr, tree binfo)
+{
+  int quals = binfo_cv_quals (binfo);
+  if (quals == TYPE_UNQUALIFIED || error_operand_p (expr))
+    return expr;
+  tree type = TREE_TYPE (expr);
+  type = cp_build_qualified_type (type,
+				  cv_qualifier (cp_type_quals (type) | quals));
+  return cp_build_fold_indirect_ref (build_nop (build_pointer_type (type),
+						build_address (expr)));
+}
+
 /* Subroutine of do_build_copy_constructor: Add a mem-initializer for BINFO
    given the parameter or parameters PARM, possibly inherited constructor
    base INH, or move flag MOVE_P.  */
@@ -658,6 +675,7 @@ add_one_base_init (tree binfo, tree parm, bool move_p, tree inh,
     {
       init = build_base_path (PLUS_EXPR, parm, binfo, 1,
 			      tf_warning_or_error);
+      init = qualify_base_subobject (init, binfo);
       if (move_p)
 	init = move (init);
       init = build_tree_list (NULL_TREE, init);
@@ -834,6 +852,8 @@ do_build_copy_assign (tree fndecl)
 	     explicitly since the base class may be ambiguous.  */
 	  converted_parm = build_base_path (PLUS_EXPR, parm, base_binfo, 1,
 					    tf_warning_or_error);
+	  converted_parm = qualify_base_subobject (converted_parm,
+						   base_binfo);
 	  if (move_p)
 	    converted_parm = move (converted_parm);
 	  /* Call the base class assignment operator.  */
@@ -2124,7 +2144,7 @@ build_invoke (tree fn_type, const_tree arg_types, tsubst_flags_t complain)
 
 static tree
 locate_fn_flags (tree type, tree name, tree argtype, int flags,
-		 tsubst_flags_t complain)
+		 tsubst_flags_t complain, int obj_quals = TYPE_UNQUALIFIED)
 {
   tree ob, fn, fns, binfo, rval;
 
@@ -2134,9 +2154,21 @@ locate_fn_flags (tree type, tree name, tree argtype, int flags,
     {
       binfo = type;
       type = BINFO_TYPE (binfo);
+      /* The stub object below has type TYPE, not the type of the class
+	 whose hierarchy BINFO belongs to, so build_over_call cannot
+	 convert it along BINFO if it gets as far as diagnosing a call on
+	 a cv-qualified base (qualified inheritance); use TYPE's own
+	 binfo instead.  */
+      if (obj_quals != TYPE_UNQUALIFIED)
+	binfo = TYPE_BINFO (type);
     }
 
-  ob = build_stub_object (cp_build_reference_type (type, false));
+  ob = build_stub_object (cp_build_reference_type
+			   (cp_build_qualified_type (type,
+						     cv_qualifier
+						       (cp_type_quals (type)
+							| obj_quals)),
+			    false));
   releasing_vec args;
   if (argtype)
     {
@@ -2958,9 +2990,16 @@ synthesized_method_base_walk (tree binfo, tree base_binfo,
   bool inherited_binfo = false;
   tree argtype = NULL_TREE;
   deferring_kind defer = dk_no_deferred;
+  /* With qualified inheritance (a GNU extension) a base class subobject
+     can be cv-qualified, like a cv-qualified non-static data member:
+     a copy or move takes it from a cv-qualified source, and an
+     assignment assigns to a cv-qualified object.  */
+  int base_quals = binfo_cv_quals (base_binfo);
 
   if (SFK_COPY_P (sfk) || SFK_MOVE_P (sfk))
-    argtype = build_stub_type (BINFO_TYPE (base_binfo), quals, SFK_MOVE_P (sfk));
+    argtype = build_stub_type (BINFO_TYPE (base_binfo),
+			       cv_qualifier (quals | base_quals),
+			       SFK_MOVE_P (sfk));
   else if (inheriting_ctor
 	   && (inherited_binfo
 	       = binfo_inherited_from (binfo, base_binfo, *inheriting_ctor)))
@@ -2980,7 +3019,9 @@ synthesized_method_base_walk (tree binfo, tree base_binfo,
   if (defer != dk_no_deferred)
     push_deferring_access_checks (defer);
   tree rval = locate_fn_flags (base_binfo, fnname, argtype, flags,
-			       diag ? tf_warning_or_error : tf_none);
+			       diag ? tf_warning_or_error : tf_none,
+			       SFK_ASSIGN_P (sfk) ? base_quals
+			       : TYPE_UNQUALIFIED);
   if (defer != dk_no_deferred)
     pop_deferring_access_checks ();
 
