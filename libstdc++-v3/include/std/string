@@ -122,4 +122,96 @@ _GLIBCXX_END_NAMESPACE_VERSION
 } // namespace std
 #endif // __cpp_lib_erase_if
 
+#if __cpp_qualified_inheritance && _GLIBCXX_USE_CXX11_ABI \
+  && __cplusplus >= 201103L && _GLIBCXX_HOSTED
+namespace std _GLIBCXX_VISIBILITY(default)
+{
+_GLIBCXX_BEGIN_NAMESPACE_VERSION
+
+  /**
+   *  @brief  A string that refers to a null-terminated string it does
+   *          not own.
+   *  @headerfile string
+   *
+   *  An eternal_string is a std::string that nobody can modify: through
+   *  qualified inheritance its string base is const, so it converts to
+   *  const std::string& (but not std::string&) and only the const member
+   *  functions of std::string can be called on it.  It cannot be assigned
+   *  to.
+   *
+   *  It does not copy the characters it is constructed from: its string
+   *  base refers to them directly, with a capacity equal to their length
+   *  (but never less than that of the local buffer, which std::string
+   *  relies on), and never frees them.  They must outlive the eternal_string (and all
+   *  its copies), which is easiest with a string literal.  Since no
+   *  memory is allocated, an eternal_string can be a constexpr variable.
+   */
+  class eternal_string : public const string
+  {
+  public:
+    /// An empty string.
+    _GLIBCXX20_CONSTEXPR
+    eternal_string() noexcept { }
+
+    /**
+     *  @brief  Refer to a null-terminated string without copying it.
+     *  @param  __s  The address of a null-terminated string, which must
+     *               outlive this object.
+     */
+    _GLIBCXX20_CONSTEXPR
+    eternal_string(const char* __s) noexcept
+    { _M_refer(__s, string::traits_type::length(__s)); }
+
+    /// Refer to the same characters as @a __str.
+    _GLIBCXX20_CONSTEXPR
+    eternal_string(const eternal_string& __str) noexcept
+    {
+      if (!__str._M_is_local())
+	_M_refer(__str.data(), __str.size());
+    }
+
+    // The value of an eternal_string never changes.
+    eternal_string& operator=(const eternal_string&) = delete;
+
+    _GLIBCXX20_CONSTEXPR
+    ~eternal_string()
+    {
+      // The characters are not ours: point the string base back at its
+      // local buffer before its destructor runs, so it frees nothing.
+      string& __s = cvbase_cast<string&>(*this);
+      if (!__s._M_is_local())
+	{
+	  __s._M_init_local_buf();
+	  __s._M_data(__s._M_local_data());
+	  __s._M_set_length(0);
+	}
+    }
+
+  private:
+    // Make the string base refer to the __len characters at __p, which
+    // are followed by a null character.  The capacity is __len, except
+    // that std::string requires a string outside its local buffer to
+    // have at least the capacity of the local buffer.  Since the string
+    // never changes, that capacity is never used.
+    _GLIBCXX20_CONSTEXPR
+    void
+    _M_refer(const char* __p, size_type __len) noexcept
+    {
+      string& __s = cvbase_cast<string&>(*this);
+      __s._M_data(const_cast<char*>(__p));
+      __s._M_capacity(__len < size_type(string::_S_local_capacity)
+		      ? size_type(string::_S_local_capacity) : __len);
+      __s._M_length(__len);
+    }
+  };
+
+  /// std::hash specialization for eternal_string.
+  template<>
+    struct hash<eternal_string> : public hash<string>
+    { };
+
+_GLIBCXX_END_NAMESPACE_VERSION
+} // namespace std
+#endif // __cpp_qualified_inheritance
+
 #endif /* _GLIBCXX_STRING */

@@ -1,8 +1,8 @@
-// cvbase_cast is a GNU keyword: with -std=c++NN only __cvbase_cast is
-// available, and cvbase_cast is an ordinary identifier.
+// cvbase_cast is a keyword in every C++ mode.
 // { dg-do compile { target c++11 } }
-// { dg-options "-std=c++20" }
+// { dg-options "-std=c++20 -pedantic-errors" }
 
-int cvbase_cast = 1;
 struct S { int i; };
-struct D : const S { void f () { __cvbase_cast<S &> (*this).i = 1; } };
+struct D : const S { void f () { cvbase_cast<S &> (*this).i = 1; } };
+int cvbase_cast = 1;		// { dg-error "expected" }
+int __cvbase_cast = 1;		// OK: not a keyword

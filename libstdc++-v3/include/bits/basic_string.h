@@ -67,6 +67,9 @@
 namespace std _GLIBCXX_VISIBILITY(default)
 {
 _GLIBCXX_BEGIN_NAMESPACE_VERSION
+#if __cpp_qualified_inheritance && __cplusplus >= 201103L
+  class eternal_string;
+#endif
 _GLIBCXX_BEGIN_NAMESPACE_CXX11
 
   /**
@@ -205,6 +208,12 @@ _GLIBCXX_BEGIN_NAMESPACE_CXX11
       explicit
       basic_string(__sv_wrapper __svw, const _Alloc& __a)
       : basic_string(__svw._M_sv.data(), __svw._M_sv.size(), __a) { }
+#endif
+
+#if __cpp_qualified_inheritance && __cplusplus >= 201103L
+      // std::eternal_string makes its string base refer to characters
+      // that it does not own.
+      friend class std::eternal_string;
 #endif
 
       // Use empty-base optimization: http://www.cantrip.org/emptyopt.html

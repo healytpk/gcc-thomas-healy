@@ -9864,16 +9864,18 @@ build_const_cast (location_t loc, tree type, tree expr,
   return r;
 }
 
-/* Return an expression representing cvbase_cast<TYPE>(EXPR), a GNU
-   extension for qualified inheritance.  Given
+/* Return an expression representing cvbase_cast<TYPE>(EXPR), for
+   qualified inheritance.  Given
 
      class eternal_string : public const string { ... };
 
-   cvbase_cast<string &> (*this) converts to the base class like
-   static_cast<const string &> (*this) and then removes the qualifiers
-   that the qualified base-specifiers added -- but not those of the
-   object itself.  It can only remove the qualifiers of a base-specifier
-   in the members and friends of the class that wrote it.  */
+   cvbase_cast<string &> (*this) converts to the (direct or indirect)
+   base class like static_cast<const string &> (*this) and then removes
+   the qualifiers that qualified inheritance added -- never those of the
+   object itself.  It can only be used in a non-static member function
+   (or in a lambda within one), on an object of that member function's
+   class, and it can only cast away const in a non-const member function
+   and volatile in a non-volatile one.  */
 
 tree
 build_cvbase_cast (location_t loc, tree type, tree expr,
@@ -9932,6 +9934,24 @@ build_cvbase_cast (location_t loc, tree type, tree expr,
       return error_mark_node;
     }
 
+  /* Only in a non-static member function, on an object of its class.  */
+  tree fn = current_nonlambda_function ();
+  if (!fn || !DECL_IOBJ_MEMBER_FUNCTION_P (fn))
+    {
+      if (complain & tf_error)
+	error_at (loc, "%<cvbase_cast%> can only be used in a non-static "
+		  "member function");
+      return error_mark_node;
+    }
+  if (!same_type_ignoring_top_level_qualifiers_p (derived, DECL_CONTEXT (fn)))
+    {
+      if (complain & tf_error)
+	error_at (loc, "%<cvbase_cast%> can only be applied to an object of "
+		  "type %qT in a member function of %qT",
+		  DECL_CONTEXT (fn), DECL_CONTEXT (fn));
+      return error_mark_node;
+    }
+
   tree binfo = NULL_TREE;
   if (!same_type_ignoring_top_level_qualifiers_p (derived, base)
       && COMPLETE_TYPE_P (complete_type (derived)))
@@ -9948,6 +9968,20 @@ build_cvbase_cast (location_t loc, tree type, tree expr,
       return error_mark_node;
     }
 
+  /* A const member function cannot cast away const, nor a volatile
+     one volatile.  */
+  int removed = base_quals & ~cp_type_quals (base);
+  int fn_quals = type_memfn_quals (TREE_TYPE (fn));
+  for (int q : { TYPE_QUAL_CONST, TYPE_QUAL_VOLATILE })
+    if (removed & fn_quals & q)
+      {
+	if (complain & tf_error)
+	  error_at (loc, "%<cvbase_cast%> cannot cast away %qs in a %qs "
+		    "member function", q == TYPE_QUAL_CONST ? "const"
+		    : "volatile", q == TYPE_QUAL_CONST ? "const" : "volatile");
+	return error_mark_node;
+      }
+
   /* The qualifiers of the object itself must stay.  */
   int obj_quals = cp_type_quals (derived);
   if ((obj_quals & ~cp_type_quals (base)) != 0)
@@ -9955,18 +9989,6 @@ build_cvbase_cast (location_t loc, tree type, tree expr,
       if (complain & tf_error)
 	error_at (loc, "%<cvbase_cast%> from type %qT to type %qT casts "
 		  "away qualifiers of the object", TREE_TYPE (expr), type);
-      return error_mark_node;
-    }
-
-  /* And so must those that this code may not remove.  */
-  int kept = binfo_cv_quals_here (binfo);
-  if ((kept & ~cp_type_quals (base)) != 0)
-    {
-      if (complain & tf_error)
-	error_at (loc, "%<cvbase_cast%> from type %qT to type %qT can only "
-		  "be used in the members and friends of the class that "
-		  "qualified base class %qT", TREE_TYPE (expr), type,
-		  TYPE_MAIN_VARIANT (base));
       return error_mark_node;
     }
 
