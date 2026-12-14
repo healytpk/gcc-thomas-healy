@@ -31957,35 +31957,40 @@ the base class are still ignored, as ISO C++ requires; only those
 written in the base-specifier itself qualify the base class.  A virtual
 base class cannot be cv-qualified.
 
+@findex std::basic_eternal_string
 @findex std::eternal_string
-The C++ library defines @code{std::eternal_string} in @code{<string>}
-as a class derived from @code{const std::string} (when
-@code{__cpp_qualified_inheritance} is defined, for C++11 and later and
-the default library ABI).  It is constructed from the address of a
-null-terminated string, or from an array of @code{char} whose last
-element is a null character, such as a string literal, and does not
-copy it.  Constructed from an array, it has all the characters of the
-array but the last, including any null characters among them (so
-@code{std::eternal_string ("a\0b").size ()} is 3); constructed from a
-pointer, it ends at the first null character.  Either way, using
-@code{cvbase_cast} and the private members of @code{std::string} (it
-is a friend of @code{std::basic_string}), its constructor makes the
-string base refer
-to the characters directly, with a @code{capacity()} equal to their
-length (but at least that of the small-string buffer, as
-@code{std::string} requires), and its destructor makes sure they are
-never freed.  So the
-characters must outlive the @code{eternal_string} and its copies, as a
-string literal does.  Copies refer to the same characters.  Assigning
-another @code{eternal_string}, an array or the address of a
-null-terminated string to an @code{eternal_string} does not modify any characters
-either: like @code{std::string_view}, it then refers to the new
-characters, again without copying them.  Since it allocates no
-memory, it can be a @code{constexpr} variable in C++20:
+The C++ library defines the class template
+@code{std::basic_eternal_string<@var{CharT}, @var{Traits}, @var{Alloc}>}
+in @code{<string>}, derived from
+@code{const std::basic_string<@var{CharT}, @var{Traits}, @var{Alloc}>}
+(when @code{__cpp_qualified_inheritance} is defined, for C++11 and later
+and the default library ABI), with the typedefs
+@code{std::eternal_string}, @code{std::weternal_string},
+@code{std::u8eternal_string}, @code{std::u16eternal_string} and
+@code{std::u32eternal_string}, like those of @code{std::basic_string}.
+It is constructed from the address of a null-terminated string, or from
+an array of characters whose last element is a null character, such as
+a string literal, and does not copy it.  Constructed from an array, it
+has all the characters of the array but the last, including any null
+characters among them (so @code{std::eternal_string ("a\0b").size ()}
+is 3); constructed from a pointer, it ends at the first null character.
+Either way, using @code{cvbase_cast} and the private members of
+@code{std::basic_string} (of which it is a friend), its constructor
+makes the string base refer to the characters directly, with a
+@code{capacity()} equal to their length (but at least that of the
+small-string buffer, as @code{std::basic_string} requires), and its
+destructor makes sure they are never freed.  So the characters must
+outlive the @code{basic_eternal_string} and its copies, as a string
+literal does.  Copies refer to the same characters.  Assigning another
+@code{basic_eternal_string}, an array or the address of a
+null-terminated string to a @code{basic_eternal_string} does not modify
+any characters either: like @code{std::basic_string_view}, it then
+refers to the new characters, again without copying them.  Since it
+allocates no memory, it can be a @code{constexpr} variable in C++20:
 
 @smallexample
 constexpr std::eternal_string greeting = "hello, world";
-static_assert (greeting.capacity () == 12);
+static_assert (greeting.size () == 12);
 @end smallexample
 
 @node C++ Attributes

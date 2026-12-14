@@ -94,6 +94,30 @@ _GLIBCXX_END_NAMESPACE_CXX11
   typedef basic_string<char32_t> u32string;
 #endif
 
+#if __cpp_qualified_inheritance && _GLIBCXX_USE_CXX11_ABI \
+  && __cplusplus >= 201103L
+  template<typename _CharT, typename _Traits = char_traits<_CharT>,
+	   typename _Alloc = allocator<_CharT> >
+    class basic_eternal_string;
+
+  /// An eternal string of @c char
+  typedef basic_eternal_string<char>     eternal_string;
+
+  /// An eternal string of @c wchar_t
+  typedef basic_eternal_string<wchar_t>  weternal_string;
+
+#ifdef _GLIBCXX_USE_CHAR8_T
+  /// An eternal string of @c char8_t
+  typedef basic_eternal_string<char8_t>  u8eternal_string;
+#endif
+
+  /// An eternal string of @c char16_t
+  typedef basic_eternal_string<char16_t> u16eternal_string;
+
+  /// An eternal string of @c char32_t
+  typedef basic_eternal_string<char32_t> u32eternal_string;
+#endif // __cpp_qualified_inheritance
+
   /** @}  */
 
 _GLIBCXX_END_NAMESPACE_VERSION
