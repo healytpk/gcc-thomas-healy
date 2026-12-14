@@ -101,6 +101,41 @@ test03()
   VERIFY( __gnu_test::counter::get()._M_increments == 0 );
 }
 
+const char with_nulls[] = "abc\0def\0";
+
+void
+test04()
+{
+  // From an array the string has its length, null characters included;
+  // from a pointer it ends at the first null character.
+  std::eternal_string a(with_nulls);
+  VERIFY( a.data() == with_nulls );
+  VERIFY( a.size() == 8 );
+  VERIFY( a[3] == '\0' && a[7] == '\0' && a.substr(4, 3) == "def" );
+  VERIFY( a == std::string(with_nulls, 8) );
+
+  const char* p = with_nulls;
+  std::eternal_string b(p);
+  VERIFY( b.data() == with_nulls && b.size() == 3 );
+
+  char buf[] = "xy\0z";
+  char* q = buf;
+  std::eternal_string c(buf), d(q);
+  VERIFY( c.size() == 4 && d.size() == 2 );
+
+  std::eternal_string e = "lit\0eral";
+  VERIFY( e.size() == 8 );
+  e = "u\0v";
+  VERIFY( e.size() == 3 && e[2] == 'v' );
+  e = p;
+  VERIFY( e.size() == 3 );
+  e = with_nulls;
+  VERIFY( e.size() == 8 );
+
+  std::eternal_string empty = "";
+  VERIFY( empty.empty() );
+}
+
 void
 test02()
 {
@@ -128,4 +163,5 @@ main()
   test01();
   test02();
   test03();
+  test04();
 }

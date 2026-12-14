@@ -53,3 +53,24 @@ test03()
 }
 
 static_assert( test03() );
+
+// Null characters in an array are part of the string.
+constexpr std::eternal_string nulls = "a\0b\0c";
+static_assert( nulls.size() == 5 );
+static_assert( nulls[1] == '\0' && nulls[4] == 'c' );
+
+constexpr bool
+test04()
+{
+  std::eternal_string e = "one\0two";
+  if (e.size() != 7)
+    return false;
+  const char* p = "one\0two";
+  e = p;
+  if (e.size() != 3)
+    return false;
+  e = "x\0y";
+  return e.size() == 3;
+}
+
+static_assert( test04() );

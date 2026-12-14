@@ -31962,17 +31962,23 @@ The C++ library defines @code{std::eternal_string} in @code{<string>}
 as a class derived from @code{const std::string} (when
 @code{__cpp_qualified_inheritance} is defined, for C++11 and later and
 the default library ABI).  It is constructed from the address of a
-null-terminated string, and does not copy it: using @code{cvbase_cast}
-and the private members of @code{std::string} (it is a friend of
-@code{std::basic_string}), its constructor makes the string base refer
+null-terminated string, or from an array of @code{char} whose last
+element is a null character, such as a string literal, and does not
+copy it.  Constructed from an array, it has all the characters of the
+array but the last, including any null characters among them (so
+@code{std::eternal_string ("a\0b").size ()} is 3); constructed from a
+pointer, it ends at the first null character.  Either way, using
+@code{cvbase_cast} and the private members of @code{std::string} (it
+is a friend of @code{std::basic_string}), its constructor makes the
+string base refer
 to the characters directly, with a @code{capacity()} equal to their
 length (but at least that of the small-string buffer, as
 @code{std::string} requires), and its destructor makes sure they are
 never freed.  So the
 characters must outlive the @code{eternal_string} and its copies, as a
 string literal does.  Copies refer to the same characters.  Assigning
-another @code{eternal_string} or the address of a null-terminated
-string to an @code{eternal_string} does not modify any characters
+another @code{eternal_string}, an array or the address of a
+null-terminated string to an @code{eternal_string} does not modify any characters
 either: like @code{std::string_view}, it then refers to the new
 characters, again without copying them.  Since it allocates no
 memory, it can be a @code{constexpr} variable in C++20:

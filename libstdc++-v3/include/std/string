@@ -140,6 +140,11 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
    *  not change any characters either: like std::string_view, it is made
    *  to refer to other characters.
    *
+   *  Constructed from an array, such as a string literal, it has the
+   *  length of the array less its terminating null character, so it can
+   *  contain null characters; constructed from a pointer, it ends at the
+   *  first null character.
+   *
    *  It does not copy the characters it is constructed from: its string
    *  base refers to them directly, with a capacity equal to their length
    *  (but never less than that of the local buffer, which std::string
@@ -149,23 +154,47 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
    */
   class eternal_string : public const string
   {
+    // A pointer to char, as opposed to an array of char (which is not
+    // deduced as a pointer when it is passed by reference).
+    template<typename _Ptr>
+      using _If_ptr = typename enable_if<
+	__or_<is_same<_Ptr, const char*>, is_same<_Ptr, char*>>::value,
+	bool>::type;
+
   public:
     /// An empty string.
     _GLIBCXX20_CONSTEXPR
     eternal_string() noexcept { }
 
     /**
+     *  @brief  Refer to the characters of an array without copying them.
+     *  @param  __a  An array whose last element is a null character, such
+     *               as a string literal, which must outlive this object.
+     *
+     *  The string has all the characters of the array except the last,
+     *  including any null characters among them.
+     */
+    template<size_t _Nm>
+      _GLIBCXX20_CONSTEXPR
+      eternal_string(const char (&__a)[_Nm]) noexcept
+      { _M_refer_array(__a); }
+
+    /**
      *  @brief  Refer to a null-terminated string without copying it.
      *  @param  __s  The address of a null-terminated string, which must
      *               outlive this object.
+     *
+     *  The string ends at the first null character.
      */
-    _GLIBCXX20_CONSTEXPR
-    eternal_string(const char* __s) noexcept
-    { _M_refer(__s, string::traits_type::length(__s)); }
+    template<typename _Ptr, _If_ptr<_Ptr> = true>
+      _GLIBCXX20_CONSTEXPR
+      eternal_string(const _Ptr& __s) noexcept
+      { _M_refer(__s, string::traits_type::length(__s)); }
 
     /// Refer to the same characters as @a __str.
     _GLIBCXX20_CONSTEXPR
     eternal_string(const eternal_string& __str) noexcept
+    : string()
     {
       if (!__str._M_is_local())
 	_M_refer(__str.data(), __str.size());
@@ -184,17 +213,33 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
     }
 
     /**
+     *  @brief  Refer to the characters of another array without copying
+     *          them.
+     *  @param  __a  An array whose last element is a null character, such
+     *               as a string literal, which must outlive this object.
+     */
+    template<size_t _Nm>
+      _GLIBCXX20_CONSTEXPR
+      eternal_string&
+      operator=(const char (&__a)[_Nm]) noexcept
+      {
+	_M_refer_array(__a);
+	return *this;
+      }
+
+    /**
      *  @brief  Refer to another null-terminated string without copying it.
      *  @param  __s  The address of a null-terminated string, which must
      *               outlive this object.
      */
-    _GLIBCXX20_CONSTEXPR
-    eternal_string&
-    operator=(const char* __s) noexcept
-    {
-      _M_refer(__s, string::traits_type::length(__s));
-      return *this;
-    }
+    template<typename _Ptr, _If_ptr<_Ptr> = true>
+      _GLIBCXX20_CONSTEXPR
+      eternal_string&
+      operator=(const _Ptr& __s) noexcept
+      {
+	_M_refer(__s, string::traits_type::length(__s));
+	return *this;
+      }
 
     _GLIBCXX20_CONSTEXPR
     ~eternal_string()
@@ -215,6 +260,18 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
 	  __s._M_set_length(0);
 	}
     }
+
+    // Make the string base refer to all but the last element of __a,
+    // which must be a null character.
+    template<size_t _Nm>
+      _GLIBCXX20_CONSTEXPR
+      void
+      _M_refer_array(const char (&__a)[_Nm]) noexcept
+      {
+	static_assert(_Nm > 0, "array has room for a null character");
+	__glibcxx_assert(__a[_Nm - 1] == '\0');
+	_M_refer(__a, _Nm - 1);
+      }
 
     // Make the string base refer to the __len characters at __p, which
     // are followed by a null character.  The capacity is __len, except
