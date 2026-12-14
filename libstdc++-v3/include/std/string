@@ -154,12 +154,14 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
    */
   class eternal_string : public const string
   {
-    // A pointer to char, as opposed to an array of char (which is not
-    // deduced as a pointer when it is passed by reference).
+#if ! (__cpp_concepts >= 201907L)
+    // Constrains the pointer overloads below, as their requires-clause
+    // does when concepts are available.
     template<typename _Ptr>
       using _If_ptr = typename enable_if<
 	__or_<is_same<_Ptr, const char*>, is_same<_Ptr, char*>>::value,
 	bool>::type;
+#endif
 
   public:
     /// An empty string.
@@ -185,10 +187,19 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
      *               outlive this object.
      *
      *  The string ends at the first null character.
+     *
+     *  An array argument (such as a string literal) also matches this
+     *  overload, as a pointer, but the overload for arrays is more
+     *  specialized, so it is the one that is called.
      */
+#if __cpp_concepts >= 201907L
+    template<typename _Ptr>
+      requires is_same_v<_Ptr, const char*> || is_same_v<_Ptr, char*>
+#else
     template<typename _Ptr, _If_ptr<_Ptr> = true>
+#endif
       _GLIBCXX20_CONSTEXPR
-      eternal_string(const _Ptr& __s) noexcept
+      eternal_string(const _Ptr __s) noexcept
       { _M_refer(__s, string::traits_type::length(__s)); }
 
     /// Refer to the same characters as @a __str.
@@ -232,10 +243,15 @@ _GLIBCXX_BEGIN_NAMESPACE_VERSION
      *  @param  __s  The address of a null-terminated string, which must
      *               outlive this object.
      */
+#if __cpp_concepts >= 201907L
+    template<typename _Ptr>
+      requires is_same_v<_Ptr, const char*> || is_same_v<_Ptr, char*>
+#else
     template<typename _Ptr, _If_ptr<_Ptr> = true>
+#endif
       _GLIBCXX20_CONSTEXPR
       eternal_string&
-      operator=(const _Ptr& __s) noexcept
+      operator=(const _Ptr __s) noexcept
       {
 	_M_refer(__s, string::traits_type::length(__s));
 	return *this;
